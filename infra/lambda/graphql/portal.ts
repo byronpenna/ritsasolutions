@@ -68,6 +68,7 @@ interface ArchivoRow {
   subido_por: string | null;
   autor_tipo?: string;
   carpeta_id?: string | null;
+  carpeta_ruta?: string | null;
   created_at: Date | string;
 }
 async function shapeArchivo(r: ArchivoRow) {
@@ -75,6 +76,7 @@ async function shapeArchivo(r: ArchivoRow) {
   return {
     id: r.id,
     carpetaId: r.carpeta_id ?? null,
+    carpetaRuta: r.carpeta_ruta ?? null,
     nombre: r.nombre,
     contentType: r.content_type,
     tamano: Number(r.tamano),
@@ -117,6 +119,7 @@ interface PublicacionRow {
   created_at: Date;
   updated_at: Date;
   archivos: ArchivoRow[];
+  recursos: ArchivoRow[];
   comentarios: ComentarioRow[];
 }
 
@@ -141,6 +144,7 @@ async function shapePublicacion(r: PublicacionRow) {
     createdAt: new Date(r.created_at).toISOString(),
     updatedAt: new Date(r.updated_at).toISOString(),
     archivos: await Promise.all((r.archivos || []).map(shapeArchivo)),
+    recursos: await Promise.all((r.recursos || []).map(shapeArchivo)),
     comentarios: (r.comentarios || []).map(shapeComentario),
   };
 }
@@ -149,6 +153,16 @@ const SELECT_PUBLICACION = `
   SELECT p.*,
          COALESCE((SELECT json_agg(a ORDER BY a.orden, a.created_at)
                      FROM publicacion_archivos a WHERE a.publicacion_id = p.id), '[]') AS archivos,
+         COALESCE((SELECT json_agg(v ORDER BY v.orden, v.vinculado_en)
+                     FROM (SELECT r.*, pr.orden, pr.created_at AS vinculado_en,
+                                  (WITH RECURSIVE ruta AS (
+                                     SELECT id, parent_id, nombre, 0 AS nivel FROM recurso_carpetas WHERE id = r.carpeta_id
+                                     UNION ALL
+                                     SELECT rc.id, rc.parent_id, rc.nombre, ruta.nivel + 1
+                                       FROM recurso_carpetas rc JOIN ruta ON rc.id = ruta.parent_id
+                                   ) SELECT string_agg(nombre, ' / ' ORDER BY nivel DESC) FROM ruta) AS carpeta_ruta
+                             FROM publicacion_recursos pr JOIN recursos r ON r.id = pr.recurso_id
+                            WHERE pr.publicacion_id = p.id) v), '[]') AS recursos,
          COALESCE((SELECT json_agg(m ORDER BY m.created_at)
                      FROM publicacion_comentarios m WHERE m.publicacion_id = p.id), '[]') AS comentarios
     FROM publicaciones p
@@ -678,6 +692,51 @@ export const portalResolvers = {
       await borrarObjetos([r.rows[0].s3_key]);
       return cargarPublicacion(c, r.rows[0].publicacion_id);
     }),
+
+  // ── Recursos vinculados: equipo y cliente pueden elegir, de las carpetas
+  // de Recursos, qué archivos se usan para esta publicación.
+  vincularRecursosPublicacion: async ({ publicacionId, recursoIds }: Args, ctx: ResolverContext) =>
+    withTenant(
+      ctx,
+      async (c, tenantId, actor) => {
+        const pubId = requireId(publicacionId, 'Publicación');
+        if (!Array.isArray(recursoIds) || recursoIds.length === 0) throw new Error('Elige al menos un recurso');
+        if (recursoIds.length > 100) throw new Error('Máximo 100 recursos por vez');
+        const ids = [...new Set(recursoIds.map((id) => requireId(id, 'Recurso')))];
+        const p = await c.query<{ cliente_id: string }>('SELECT cliente_id FROM publicaciones WHERE id = $1', [pubId]);
+        if (!p.rows[0]) throw new Error('Publicación no encontrada');
+        const cliente = p.rows[0].cliente_id;
+        const validos = await c.query('SELECT 1 FROM recursos WHERE id = ANY($1::uuid[]) AND cliente_id = $2', [ids, cliente]);
+        if (validos.rowCount !== ids.length) throw new Error('Algún recurso no existe o no es de este cliente');
+        // se agregan al final, en el orden elegido; los ya vinculados se ignoran
+        await c.query(
+          `INSERT INTO publicacion_recursos (tenant_id, cliente_id, publicacion_id, recurso_id, orden, vinculado_por)
+           SELECT $1, $2, $3, x.id,
+                  (SELECT COALESCE(max(orden), -1) FROM publicacion_recursos WHERE publicacion_id = $3) + x.n::int,
+                  $5
+             FROM unnest($4::uuid[]) WITH ORDINALITY AS x(id, n)
+           ON CONFLICT (publicacion_id, recurso_id) DO NOTHING`,
+          [tenantId, cliente, pubId, ids, actor.nombre]
+        );
+        return cargarPublicacion(c, pubId);
+      },
+      PORTAL
+    ),
+
+  desvincularRecursoPublicacion: async ({ publicacionId, recursoId }: Args, ctx: ResolverContext) =>
+    withTenant(
+      ctx,
+      async (c) => {
+        const pubId = requireId(publicacionId, 'Publicación');
+        const r = await c.query('DELETE FROM publicacion_recursos WHERE publicacion_id = $1 AND recurso_id = $2', [
+          pubId,
+          requireId(recursoId, 'Recurso'),
+        ]);
+        if (r.rowCount === 0) throw new Error('Ese recurso no está vinculado');
+        return cargarPublicacion(c, pubId);
+      },
+      PORTAL
+    ),
 
   // ── Revisión: comentarios y aprobación
   comentarPublicacion: async ({ id, texto }: Args, ctx: ResolverContext) =>

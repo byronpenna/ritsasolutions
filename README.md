@@ -54,6 +54,11 @@ solo devuelva filas de su cliente, y el frontend lo redirige a `/portal`.
 - **Recursos:** carpetas anidadas y subida múltiple (arrastrar y soltar,
   hasta 2 GB por archivo). El cliente sube fotos/videos; el equipo los toma
   desde la pestaña *Recursos* del cliente. El cliente solo puede borrar lo que subió él.
+- **Recursos vinculados:** en cada publicación, *+ Vincular recursos* abre un
+  explorador de las carpetas y permite elegir uno o varios archivos (equipo y
+  cliente). Es un vínculo (`publicacion_recursos`), no una copia: si el recurso
+  se borra, desaparece de la publicación. Las FKs incluyen `cliente_id`, así la
+  base impide vincular recursos de otro cliente.
 - **Contenido producido:** el equipo sube el contenido a una publicación y la
   pasa a *Por revisar*; el cliente comenta, **aprueba** o **pide cambios**.
   El equipo no puede auto-aprobar (sí un admin del tenant en nombre del cliente).
@@ -96,7 +101,7 @@ WEB_COMPUTE) conectada a `github.com/byronpenna/ritsasolutions`, rama `main`
 
 ### Primer platform_admin
 
-Ya creado: `info@ritsasv.com` (grupo `platform_admin`), **sin correo de
+Ya creados: `info@ritsasv.com` y `byronpenna@gmail.com` (grupo `platform_admin`), **sin correo de
 invitación** (`MessageAction=SUPPRESS`) y con contraseña definitiva. La
 contraseña está en `credenciales-admin.local.md` (excluido de git, permisos 600).
 

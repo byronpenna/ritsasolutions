@@ -346,6 +346,32 @@ CREATE TABLE IF NOT EXISTS ritsa.publicacion_comentarios (
 
 CREATE INDEX IF NOT EXISTS publicacion_comentarios_publicacion_idx ON ritsa.publicacion_comentarios (publicacion_id, created_at);
 
+-- Recursos vinculados: archivos de "Recursos" (carpetas del cliente) que el
+-- equipo usará para producir la publicación. Es un vínculo, no una copia:
+-- si se borra el recurso, el vínculo desaparece (CASCADE).
+-- Las FKs incluyen cliente_id, así la base garantiza que publicación y
+-- recurso son del MISMO cliente.
+CREATE UNIQUE INDEX IF NOT EXISTS recursos_tenant_cliente_id_unique ON ritsa.recursos (tenant_id, cliente_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS publicaciones_tenant_cliente_id_unique ON ritsa.publicaciones (tenant_id, cliente_id, id);
+
+CREATE TABLE IF NOT EXISTS ritsa.publicacion_recursos (
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id       UUID NOT NULL REFERENCES ritsa.tenants(id) ON DELETE CASCADE,
+    cliente_id      UUID NOT NULL,
+    publicacion_id  UUID NOT NULL,
+    recurso_id      UUID NOT NULL,
+    orden           INTEGER NOT NULL DEFAULT 0,
+    vinculado_por   TEXT,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT publicacion_recursos_unique UNIQUE (publicacion_id, recurso_id),
+    CONSTRAINT publicacion_recursos_publicacion_fk FOREIGN KEY (tenant_id, cliente_id, publicacion_id)
+        REFERENCES ritsa.publicaciones (tenant_id, cliente_id, id) ON DELETE CASCADE,
+    CONSTRAINT publicacion_recursos_recurso_fk FOREIGN KEY (tenant_id, cliente_id, recurso_id)
+        REFERENCES ritsa.recursos (tenant_id, cliente_id, id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS publicacion_recursos_recurso_idx ON ritsa.publicacion_recursos (recurso_id);
+
 -- ── Datos fiscales (facturación) ────────────────────────────────────────
 -- Una fila por tenant (cliente_id NULL: la agencia que emite las facturas)
 -- y una por cliente (a quién se le factura). La imagen de la tarjeta
@@ -404,6 +430,7 @@ BEGIN
             ('publicaciones',           'cliente_id'),
             ('publicacion_archivos',    'cliente_id'),
             ('publicacion_comentarios', 'cliente_id'),
+            ('publicacion_recursos',    'cliente_id'),
             ('datos_fiscales',          'cliente_id')
         ) AS t(tabla, col_cliente)
     LOOP

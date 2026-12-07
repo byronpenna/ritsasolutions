@@ -55,11 +55,12 @@ export const MUTATION_ACTUALIZAR_USUARIO = `mutation($id: ID!, $nombre: String, 
 }`;
 
 // ── Portal: accesos, recursos, publicaciones
-const ARCHIVO_FIELDS = `id carpetaId nombre contentType tamano subidoPor autorTipo url urlDescarga createdAt`;
+const ARCHIVO_FIELDS = `id carpetaId carpetaRuta nombre contentType tamano subidoPor autorTipo url urlDescarga createdAt`;
 const CARPETA_FIELDS = `id parentId nombre creadoPor createdAt`;
 const PUBLICACION_FIELDS = `
   id clienteId titulo copy plataformas fecha hora estado aprobadaPor aprobadaEn createdAt updatedAt
   archivos { ${ARCHIVO_FIELDS} }
+  recursos { ${ARCHIVO_FIELDS} }
   comentarios { id autorNombre autorTipo texto evento createdAt }
 `;
 
@@ -114,6 +115,12 @@ export const MUTATION_AGREGAR_ARCHIVO_PUBLICACION = `mutation($publicacionId: ID
 }`;
 export const MUTATION_ELIMINAR_ARCHIVO_PUBLICACION = `mutation($id: ID!) {
   eliminarArchivoPublicacion(id: $id) { ${PUBLICACION_FIELDS} }
+}`;
+export const MUTATION_VINCULAR_RECURSOS = `mutation($publicacionId: ID!, $recursoIds: [ID!]!) {
+  vincularRecursosPublicacion(publicacionId: $publicacionId, recursoIds: $recursoIds) { ${PUBLICACION_FIELDS} }
+}`;
+export const MUTATION_DESVINCULAR_RECURSO = `mutation($publicacionId: ID!, $recursoId: ID!) {
+  desvincularRecursoPublicacion(publicacionId: $publicacionId, recursoId: $recursoId) { ${PUBLICACION_FIELDS} }
 }`;
 export const MUTATION_COMENTAR_PUBLICACION = `mutation($id: ID!, $texto: String!) {
   comentarPublicacion(id: $id, texto: $texto) { ${PUBLICACION_FIELDS} }

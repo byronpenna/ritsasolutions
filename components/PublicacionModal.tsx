@@ -12,6 +12,8 @@ import {
   MUTATION_ELIMINAR_ARCHIVO_PUBLICACION,
   MUTATION_ELIMINAR_PUBLICACION,
   MUTATION_SOLICITAR_CAMBIOS,
+  MUTATION_DESVINCULAR_RECURSO,
+  MUTATION_VINCULAR_RECURSOS,
 } from '@/lib/queries';
 import {
   ESTADOS_PUBLICACION,
@@ -25,6 +27,7 @@ import {
   formatoTamano,
 } from '@/lib/constants';
 import { subirArchivo } from '@/lib/subida';
+import SelectorRecursos from './SelectorRecursos';
 import type { Archivo, EstadoPublicacion, Plataforma, Publicacion, PublicacionInput } from '@/lib/types';
 
 interface Props {
@@ -221,6 +224,7 @@ function DetallePublicacion({
   const [ocupado, setOcupado] = useState(false);
   const [subiendo, setSubiendo] = useState<{ nombre: string; progreso: number } | null>(null);
   const [confirmarEliminar, setConfirmarEliminar] = useState(false);
+  const [eligiendoRecursos, setEligiendoRecursos] = useState(false);
   const inputArchivos = useRef<HTMLInputElement>(null);
 
   const enRevision = pub.estado === 'en_revision' || pub.estado === 'cambios_solicitados';
@@ -313,6 +317,27 @@ function DetallePublicacion({
         id: a.id,
       });
       onActualizar(d.eliminarArchivoPublicacion);
+    });
+  }
+
+  async function vincular(ids: string[]) {
+    await ejecutar(async () => {
+      const d = await gqlRequest<{ vincularRecursosPublicacion: Publicacion }>(MUTATION_VINCULAR_RECURSOS, {
+        publicacionId: pub.id,
+        recursoIds: ids,
+      });
+      onActualizar(d.vincularRecursosPublicacion);
+      setEligiendoRecursos(false);
+    });
+  }
+
+  async function desvincular(r: Archivo) {
+    await ejecutar(async () => {
+      const d = await gqlRequest<{ desvincularRecursoPublicacion: Publicacion }>(MUTATION_DESVINCULAR_RECURSO, {
+        publicacionId: pub.id,
+        recursoId: r.id,
+      });
+      onActualizar(d.desvincularRecursoPublicacion);
     });
   }
 
@@ -410,6 +435,64 @@ function DetallePublicacion({
             </figure>
           ))}
         </div>
+      </div>
+
+      <div className="pub-seccion">
+        <div className="tarjeta-cabecera">
+          <h4>Recursos vinculados ({pub.recursos.length})</h4>
+          {!eligiendoRecursos && (
+            <button className="btn btn-secundario btn-chico" onClick={() => setEligiendoRecursos(true)} disabled={ocupado}>
+              + Vincular recursos
+            </button>
+          )}
+        </div>
+        {eligiendoRecursos ? (
+          <SelectorRecursos
+            clienteId={pub.clienteId}
+            yaVinculados={pub.recursos.map((r) => r.id)}
+            ocupado={ocupado}
+            onVincular={vincular}
+            onCancelar={() => setEligiendoRecursos(false)}
+          />
+        ) : (
+          <>
+            {pub.recursos.length === 0 && (
+              <p className="texto-suave">
+                Elige imágenes o videos de las carpetas de Recursos para producir esta publicación.
+              </p>
+            )}
+            <div className="galeria">
+              {pub.recursos.map((r) => (
+                <figure key={r.id} className="galeria-item">
+                  {esImagen(r.contentType) ? (
+                    <a href={r.url} target="_blank" rel="noreferrer">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={r.url} alt={r.nombre} loading="lazy" />
+                    </a>
+                  ) : esVideo(r.contentType) ? (
+                    <video src={r.url} controls preload="metadata" />
+                  ) : (
+                    <a className="archivo-generico" href={r.url} target="_blank" rel="noreferrer">
+                      {r.nombre.split('.').pop()?.toUpperCase() || 'ARCHIVO'}
+                    </a>
+                  )}
+                  <figcaption>
+                    <span title={r.nombre}>{r.nombre}</span>
+                    <span className="texto-suave" title={r.carpetaRuta ?? 'Recursos'}>
+                      📁 {r.carpetaRuta ?? 'Recursos'}
+                    </span>
+                    <span className="galeria-acciones">
+                      <a href={r.urlDescarga}>Descargar</a>
+                      <button className="link-peligro" onClick={() => desvincular(r)} disabled={ocupado}>
+                        Desvincular
+                      </button>
+                    </span>
+                  </figcaption>
+                </figure>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
       <div className="pub-seccion">

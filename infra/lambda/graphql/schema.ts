@@ -67,6 +67,8 @@ export const schema = buildSchema(`
   type Archivo {
     id: ID!
     carpetaId: ID
+    # solo en recursos vinculados: "Carpeta / Subcarpeta" donde vive
+    carpetaRuta: String
     nombre: String!
     contentType: String!
     tamano: Float!
@@ -111,6 +113,8 @@ export const schema = buildSchema(`
     aprobadaPor: String
     aprobadaEn: String
     archivos: [Archivo!]!
+    # archivos de Recursos (carpetas del cliente) elegidos para producirla
+    recursos: [Archivo!]!
     comentarios: [Comentario!]!
     createdAt: String!
     updatedAt: String!
@@ -326,6 +330,8 @@ export const schema = buildSchema(`
     eliminarPublicacion(id: ID!): Boolean!
     agregarArchivoPublicacion(publicacionId: ID!, key: String!, nombre: String!): Publicacion!
     eliminarArchivoPublicacion(id: ID!): Publicacion!
+    vincularRecursosPublicacion(publicacionId: ID!, recursoIds: [ID!]!): Publicacion!
+    desvincularRecursoPublicacion(publicacionId: ID!, recursoId: ID!): Publicacion!
     comentarPublicacion(id: ID!, texto: String!): Publicacion!
     aprobarPublicacion(id: ID!, comentario: String): Publicacion!
     solicitarCambiosPublicacion(id: ID!, comentario: String!): Publicacion!

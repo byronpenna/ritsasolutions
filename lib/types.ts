@@ -108,6 +108,7 @@ export interface Carpeta {
 export interface Archivo {
   id: string;
   carpetaId: string | null;
+  carpetaRuta?: string | null;
   nombre: string;
   contentType: string;
   tamano: number;
@@ -146,6 +147,7 @@ export interface Publicacion {
   aprobadaPor: string | null;
   aprobadaEn: string | null;
   archivos: Archivo[];
+  recursos: Archivo[];
   comentarios: Comentario[];
   createdAt: string;
   updatedAt: string;
