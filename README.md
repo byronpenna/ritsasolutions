@@ -62,8 +62,8 @@ solo devuelva filas de su cliente, y el frontend lo redirige a `/portal`.
 Archivos en S3 privado (`ritsasolutions-archivos-861418247819`): la Lambda
 firma URLs PUT (15 min) / GET (1 h) solo para el prefijo
 `tenants/<tenant>/clientes/<cliente>/`; el binario va directo navegador ↔ S3.
-CORS: `http://localhost:*` y `https://*.amplifyapp.com` — agrega el dominio
-definitivo en `infra/lib/ritsasolutions-stack.ts` cuando exista.
+CORS: `http://localhost:*`, `https://*.amplifyapp.com`, `https://ritsasolutions.com` y `https://www.ritsasolutions.com` — agrega otros dominios
+en `infra/lib/ritsasolutions-stack.ts` si se usan.
 
 **Dar acceso a un cliente:** ficha del cliente → pestaña *Acceso al portal*
 (con contraseña definida y sin correo, o con invitación por correo).
@@ -86,7 +86,7 @@ Antes, aplica `db/iam-policy-ritsasolutions.json` al usuario IAM `aula`
 
 App Amplify `ritsasolutions` (`d3omtw8rm5x5zw`, us-east-1, Next.js SSR /
 WEB_COMPUTE) conectada a `github.com/byronpenna/ritsasolutions`, rama `main`
-(producción, auto-build en cada push). URL: https://main.d3omtw8rm5x5zw.amplifyapp.com
+(producción, auto-build en cada push). Dominio: https://ritsasolutions.com y https://www.ritsasolutions.com (zona Route 53, certificado gestionado por Amplify); también https://main.d3omtw8rm5x5zw.amplifyapp.com
 
 - Build: `amplify.yml` (vuelca `COGNITO_*` y `GRAPHQL_*` a `.env.production`).
 - Compute role `ritsasolutions-amplify-ssr` (definido en el stack CDK): da al

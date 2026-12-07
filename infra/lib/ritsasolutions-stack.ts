@@ -230,8 +230,12 @@ export class RitsaSolutionsStack extends cdk.Stack {
       cors: [
         {
           allowedMethods: [s3.HttpMethods.PUT, s3.HttpMethods.GET],
-          // agregar aquí el dominio definitivo cuando exista
-          allowedOrigins: ['http://localhost:*', 'https://*.amplifyapp.com'],
+          allowedOrigins: [
+            'http://localhost:*',
+            'https://*.amplifyapp.com',
+            'https://ritsasolutions.com',
+            'https://www.ritsasolutions.com',
+          ],
           allowedHeaders: ['*'],
           exposedHeaders: ['ETag'],
           maxAge: 3000,
