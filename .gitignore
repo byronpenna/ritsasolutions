@@ -1,0 +1,19 @@
+node_modules/
+.next/
+out/
+.env*.local
+
+infra/node_modules/
+infra/cdk.out/
+infra/cdk.context.json
+infra/dist/
+
+.DS_Store
+infra/cdk-outputs.json
+
+# credenciales locales (nunca versionar)
+credenciales-*.local.*
+
+# artefactos/archivos temporales
+tmp/
+*.tsbuildinfo

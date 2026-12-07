@@ -1,0 +1,25 @@
+{
+  "name": "ritsasolutions-admin",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "AWS_PROFILE=aula next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-cognito-identity-provider": "^3.1159.0",
+    "@aws-sdk/client-lambda": "^3.600.0",
+    "aws-jwt-verify": "^5.2.1",
+    "next": "^16.3.6",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.14.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "typescript": "^5.5.4"
+  }
+}
