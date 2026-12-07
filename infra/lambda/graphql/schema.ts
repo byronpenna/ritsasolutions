@@ -125,6 +125,41 @@ export const schema = buildSchema(`
     estado: EstadoPublicacion
   }
 
+  type TarjetaFiscal {
+    nombre: String!
+    contentType: String!
+    tamano: Float!
+    url: String!
+    urlDescarga: String!
+  }
+
+  type DatosFiscales {
+    nombre: String
+    nrc: String
+    nit: String
+    giro: String
+    direccion: String
+    correoFactura: String
+    telefono: String
+    tarjeta: TarjetaFiscal
+    actualizadoPor: String
+    updatedAt: String!
+  }
+
+  # tarjetaKey: key devuelta por solicitarSubidaTarjeta (ya subida a S3)
+  input DatosFiscalesInput {
+    nombre: String
+    nrc: String
+    nit: String
+    giro: String
+    direccion: String
+    correoFactura: String
+    telefono: String
+    tarjetaKey: String
+    tarjetaNombre: String
+    quitarTarjeta: Boolean
+  }
+
   type Tenant {
     id: ID!
     slug: String!
@@ -246,6 +281,10 @@ export const schema = buildSchema(`
     recursos(clienteId: ID, carpetaId: ID): ExploradorRecursos!
     publicaciones(clienteId: ID, desde: String, hasta: String, estados: [EstadoPublicacion!]): [Publicacion!]!
     publicacion(id: ID!): Publicacion!
+
+    # datos fiscales: del tenant (equipo) y del cliente (portal: siempre el suyo)
+    datosFiscalesTenant: DatosFiscales
+    datosFiscalesCliente(clienteId: ID): DatosFiscales
   }
 
   type Mutation {
@@ -290,5 +329,15 @@ export const schema = buildSchema(`
     comentarPublicacion(id: ID!, texto: String!): Publicacion!
     aprobarPublicacion(id: ID!, comentario: String): Publicacion!
     solicitarCambiosPublicacion(id: ID!, comentario: String!): Publicacion!
+
+    guardarDatosFiscalesTenant(input: DatosFiscalesInput!): DatosFiscales!
+    guardarDatosFiscalesCliente(clienteId: ID, input: DatosFiscalesInput!): DatosFiscales!
+    solicitarSubidaTarjeta(
+      paraTenant: Boolean
+      clienteId: ID
+      nombre: String!
+      contentType: String!
+      tamano: Float
+    ): SubidaFirmada!
   }
 `);

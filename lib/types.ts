@@ -152,3 +152,37 @@ export interface Publicacion {
 }
 
 export type PublicacionInput = Partial<Pick<Publicacion, 'titulo' | 'copy' | 'plataformas' | 'fecha' | 'hora' | 'estado'>>;
+
+export interface TarjetaFiscal {
+  nombre: string;
+  contentType: string;
+  tamano: number;
+  url: string;
+  urlDescarga: string;
+}
+
+export interface DatosFiscales {
+  nombre: string | null;
+  nrc: string | null;
+  nit: string | null;
+  giro: string | null;
+  direccion: string | null;
+  correoFactura: string | null;
+  telefono: string | null;
+  tarjeta: TarjetaFiscal | null;
+  actualizadoPor: string | null;
+  updatedAt: string;
+}
+
+export interface DatosFiscalesInput {
+  nombre?: string;
+  nrc?: string;
+  nit?: string;
+  giro?: string;
+  direccion?: string;
+  correoFactura?: string;
+  telefono?: string;
+  tarjetaKey?: string;
+  tarjetaNombre?: string;
+  quitarTarjeta?: boolean;
+}

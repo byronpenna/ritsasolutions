@@ -30,9 +30,11 @@ import Calendario from '@/components/Calendario';
 import Recursos from '@/components/Recursos';
 import Contenido from '@/components/Contenido';
 import AccesoPortal from '@/components/AccesoPortal';
+import DatosFiscales from '@/components/DatosFiscales';
 
 const PESTANAS = [
   { clave: 'datos', etiqueta: 'Datos' },
+  { clave: 'fiscal', etiqueta: 'Datos fiscales' },
   { clave: 'calendario', etiqueta: 'Calendario' },
   { clave: 'recursos', etiqueta: 'Recursos' },
   { clave: 'contenido', etiqueta: 'Contenido' },
@@ -169,6 +171,11 @@ export default function ClienteDetallePage() {
       {pestana === 'calendario' && <Calendario clienteId={cliente.id} esEquipo puedeAprobar={!!yo?.esTenantAdmin} />}
       {pestana === 'recursos' && <Recursos clienteId={cliente.id} esEquipo />}
       {pestana === 'contenido' && <Contenido clienteId={cliente.id} esEquipo puedeAprobar={!!yo?.esTenantAdmin} />}
+      {pestana === 'fiscal' && (
+        <div className="tarjeta-media">
+          <DatosFiscales ambito="cliente" clienteId={cliente.id} puedeEditar />
+        </div>
+      )}
       {pestana === 'acceso' && <AccesoPortal clienteId={cliente.id} puedeGestionar={!!yo?.esTenantAdmin} />}
 
       {pestana === 'datos' && (

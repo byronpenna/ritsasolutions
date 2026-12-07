@@ -346,6 +346,43 @@ CREATE TABLE IF NOT EXISTS ritsa.publicacion_comentarios (
 
 CREATE INDEX IF NOT EXISTS publicacion_comentarios_publicacion_idx ON ritsa.publicacion_comentarios (publicacion_id, created_at);
 
+-- ── Datos fiscales (facturación) ────────────────────────────────────────
+-- Una fila por tenant (cliente_id NULL: la agencia que emite las facturas)
+-- y una por cliente (a quién se le factura). La imagen de la tarjeta
+-- (NIT/NRC) es opcional y vive en S3; aquí solo la key, que arma el backend:
+--   tenants/<tenant>/fiscal/...                    (tenant)
+--   tenants/<tenant>/clientes/<cliente>/fiscal/... (cliente)
+-- RLS por cliente_id: un usuario del portal solo ve la fila de SU cliente,
+-- nunca la del tenant (cliente_id NULL no coincide con app.cliente_id).
+CREATE TABLE IF NOT EXISTS ritsa.datos_fiscales (
+    id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id             UUID NOT NULL REFERENCES ritsa.tenants(id) ON DELETE CASCADE,
+    cliente_id            UUID,
+    nombre                TEXT,
+    nrc                   TEXT,
+    nit                   TEXT,
+    giro                  TEXT,
+    direccion             TEXT,
+    correo_factura        TEXT,
+    telefono              TEXT,
+    tarjeta_s3_key        TEXT,
+    tarjeta_nombre        TEXT,
+    tarjeta_content_type  TEXT,
+    tarjeta_tamano        BIGINT CHECK (tarjeta_tamano IS NULL OR tarjeta_tamano >= 0),
+    actualizado_por       TEXT,
+    created_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at            TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT datos_fiscales_cliente_fk FOREIGN KEY (tenant_id, cliente_id)
+        REFERENCES ritsa.clientes (tenant_id, id) ON DELETE CASCADE
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS datos_fiscales_tenant_unique ON ritsa.datos_fiscales (tenant_id) WHERE cliente_id IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS datos_fiscales_cliente_unique ON ritsa.datos_fiscales (cliente_id) WHERE cliente_id IS NOT NULL;
+
+DROP TRIGGER IF EXISTS datos_fiscales_set_updated_at ON ritsa.datos_fiscales;
+CREATE TRIGGER datos_fiscales_set_updated_at BEFORE UPDATE ON ritsa.datos_fiscales
+    FOR EACH ROW EXECUTE FUNCTION ritsa.set_updated_at();
+
 -- ── Row-Level Security ──────────────────────────────────────────────────
 -- Dos niveles:
 --   1. tenant: tenant_id = app.tenant_id (siempre).
@@ -366,7 +403,8 @@ BEGIN
             ('recursos',                'cliente_id'),
             ('publicaciones',           'cliente_id'),
             ('publicacion_archivos',    'cliente_id'),
-            ('publicacion_comentarios', 'cliente_id')
+            ('publicacion_comentarios', 'cliente_id'),
+            ('datos_fiscales',          'cliente_id')
         ) AS t(tabla, col_cliente)
     LOOP
         EXECUTE format('ALTER TABLE ritsa.%I ENABLE ROW LEVEL SECURITY', r.tabla);

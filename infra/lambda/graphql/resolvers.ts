@@ -13,6 +13,7 @@ import {
   type ResolverContext,
 } from './core';
 import { portalResolvers } from './portal';
+import { fiscalResolvers } from './fiscal';
 import {
   CognitoIdentityProviderClient,
   AdminCreateUserCommand,
@@ -181,6 +182,7 @@ type Args = Record<string, any>;
 
 export const rootValue = {
   ...portalResolvers,
+  ...fiscalResolvers,
 
   // ── Sesión
   yo: async (_: Args, ctx: ResolverContext) => {

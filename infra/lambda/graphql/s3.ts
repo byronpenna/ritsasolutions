@@ -29,6 +29,14 @@ function nombreSeguro(nombre: string) {
   return limpio || 'archivo';
 }
 
+// datos fiscales: prefijo propio del tenant o del cliente (fuera de recursos)
+export const prefijoFiscal = (tenantId: string, clienteId: string | null) =>
+  clienteId ? `tenants/${tenantId}/clientes/${clienteId}/fiscal/` : `tenants/${tenantId}/fiscal/`;
+
+export function construirKeyFiscal(tenantId: string, clienteId: string | null, nombre: string) {
+  return `${prefijoFiscal(tenantId, clienteId)}${randomUUID()}-${nombreSeguro(nombre)}`;
+}
+
 export function construirKey(tenantId: string, clienteId: string, destino: DestinoArchivo, nombre: string) {
   const mes = new Date().toISOString().slice(0, 7);
   return `${prefijoCliente(tenantId, clienteId, destino)}${mes}/${randomUUID()}-${nombreSeguro(nombre)}`;

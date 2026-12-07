@@ -640,3 +640,20 @@ td .texto-suave { display: block; margin-top: 2px; }
   font-size: 0.85rem; color: var(--violeta-oscuro); background: var(--violeta-claro);
   border-radius: 8px; padding: 8px 12px; margin-bottom: 12px;
 }
+
+/* ── Datos fiscales ────────────────────────────────────────────────── */
+.tarjeta-media { max-width: 820px; }
+.fiscal .aviso { margin-bottom: 12px; }
+.fiscal-cuerpo { display: grid; grid-template-columns: 1fr 220px; gap: 20px; align-items: start; }
+.fiscal .datos { grid-template-columns: 130px 1fr; }
+.fiscal .datos dd.pre { white-space: pre-wrap; }
+.fiscal-tarjeta img { height: 140px; object-fit: contain; background: var(--fondo); }
+.fiscal-tarjeta .archivo-generico { height: 140px; }
+.fiscal-tarjeta-editar { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+.fiscal-tarjeta-editar .fiscal-tarjeta { width: 220px; }
+.fiscal-tarjeta-img { width: 220px; height: 140px; object-fit: contain; border: 1px solid var(--borde); border-radius: 8px; background: var(--fondo); }
+.fiscal-tarjeta-acciones { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.fiscal-pie { margin: 14px 0 0; font-size: 0.8rem; }
+@media (max-width: 720px) {
+  .fiscal-cuerpo { grid-template-columns: 1fr; }
+}

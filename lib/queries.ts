@@ -124,3 +124,26 @@ export const MUTATION_APROBAR_PUBLICACION = `mutation($id: ID!, $comentario: Str
 export const MUTATION_SOLICITAR_CAMBIOS = `mutation($id: ID!, $comentario: String!) {
   solicitarCambiosPublicacion(id: $id, comentario: $comentario) { ${PUBLICACION_FIELDS} }
 }`;
+
+// ── Datos fiscales (tenant y cliente)
+const FISCAL_FIELDS = `
+  nombre nrc nit giro direccion correoFactura telefono actualizadoPor updatedAt
+  tarjeta { nombre contentType tamano url urlDescarga }
+`;
+export const QUERY_DATOS_FISCALES_TENANT = `query { datosFiscalesTenant { ${FISCAL_FIELDS} } }`;
+export const QUERY_DATOS_FISCALES_CLIENTE = `query($clienteId: ID) {
+  datosFiscalesCliente(clienteId: $clienteId) { ${FISCAL_FIELDS} }
+}`;
+export const MUTATION_GUARDAR_FISCALES_TENANT = `mutation($input: DatosFiscalesInput!) {
+  guardarDatosFiscalesTenant(input: $input) { ${FISCAL_FIELDS} }
+}`;
+export const MUTATION_GUARDAR_FISCALES_CLIENTE = `mutation($clienteId: ID, $input: DatosFiscalesInput!) {
+  guardarDatosFiscalesCliente(clienteId: $clienteId, input: $input) { ${FISCAL_FIELDS} }
+}`;
+export const MUTATION_SOLICITAR_SUBIDA_TARJETA = `mutation(
+  $paraTenant: Boolean, $clienteId: ID, $nombre: String!, $contentType: String!, $tamano: Float
+) {
+  solicitarSubidaTarjeta(
+    paraTenant: $paraTenant, clienteId: $clienteId, nombre: $nombre, contentType: $contentType, tamano: $tamano
+  ) { key uploadUrl contentType }
+}`;
