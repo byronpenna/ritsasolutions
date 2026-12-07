@@ -1,0 +1,48 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "ReadRitsaStackStatus",
+      "Effect": "Allow",
+      "Action": [
+        "cloudformation:DescribeStacks",
+        "cloudformation:DescribeStackEvents",
+        "cloudformation:DescribeStackResources",
+        "cloudformation:GetTemplate"
+      ],
+      "Resource": "arn:aws:cloudformation:us-east-1:861418247819:stack/RitsaSolutions*/*"
+    },
+    {
+      "Sid": "InvokeRitsaLambdas",
+      "Effect": "Allow",
+      "Action": "lambda:InvokeFunction",
+      "Resource": [
+        "arn:aws:lambda:us-east-1:861418247819:function:ritsasolutions-migrate",
+        "arn:aws:lambda:us-east-1:861418247819:function:ritsasolutions-graphql"
+      ]
+    },
+    {
+      "Sid": "PassRitsaAmplifySsrRole",
+      "Effect": "Allow",
+      "Action": "iam:PassRole",
+      "Resource": "arn:aws:iam::861418247819:role/ritsasolutions-amplify-ssr",
+      "Condition": {
+        "StringEquals": { "iam:PassedToService": "amplify.amazonaws.com" }
+      }
+    },
+    {
+      "Sid": "BootstrapRitsaPlatformAdmins",
+      "Effect": "Allow",
+      "Action": [
+        "cognito-idp:ListUserPools",
+        "cognito-idp:AdminCreateUser",
+        "cognito-idp:AdminAddUserToGroup",
+        "cognito-idp:AdminRemoveUserFromGroup",
+        "cognito-idp:AdminListGroupsForUser",
+        "cognito-idp:ListUsers",
+        "cognito-idp:ListUsersInGroup"
+      ],
+      "Resource": "*"
+    }
+  ]
+}
