@@ -82,6 +82,18 @@ npm run migrate     # crea base, rol, schema ritsa y aplica db/schema.sql
 Antes, aplica `db/iam-policy-ritsasolutions.json` al usuario IAM `aula`
 (consola de AWS) para poder invocar las Lambdas nuevas y crear el primer admin.
 
+### Frontend (Amplify Hosting)
+
+App Amplify `ritsasolutions` (`d3omtw8rm5x5zw`, us-east-1, Next.js SSR /
+WEB_COMPUTE) conectada a `github.com/byronpenna/ritsasolutions`, rama `main`
+(producción, auto-build en cada push). URL: https://main.d3omtw8rm5x5zw.amplifyapp.com
+
+- Build: `amplify.yml` (vuelca `COGNITO_*` y `GRAPHQL_*` a `.env.production`).
+- Compute role `ritsasolutions-amplify-ssr` (definido en el stack CDK): da al
+  SSR permiso para invocar la Lambda `ritsasolutions-graphql`; no usa perfil.
+- Variables de entorno de la app: `COGNITO_USER_POOL_ID`, `COGNITO_CLIENT_ID`,
+  `COGNITO_REGION`, `GRAPHQL_LAMBDA_NAME`, `GRAPHQL_LAMBDA_REGION`.
+
 ### Primer platform_admin
 
 Ya creado: `info@ritsasv.com` (grupo `platform_admin`), **sin correo de
