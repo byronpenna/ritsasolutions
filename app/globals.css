@@ -706,3 +706,22 @@ td .texto-suave { display: block; margin-top: 2px; }
 .actividad-cambios th, .actividad-cambios td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--borde); vertical-align: top; word-break: break-word; }
 .actividad-cambios th { color: var(--texto-suave); font-weight: 700; }
 .actividad-cambios td.antes { color: var(--texto-suave); text-decoration: line-through; }
+
+/* ── Estado de revisión de recursos ─────────────────────────────────── */
+.estado-recurso {
+  display: inline-block; align-self: flex-start; padding: 2px 8px; border-radius: 999px;
+  font-size: 0.7rem; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap;
+}
+.estado-recurso-pendiente { background: var(--gris-claro); color: var(--texto-suave); }
+.estado-recurso-aprobado { background: #dcf5e7; color: #17663a; }
+.estado-recurso-aprobado_con_observaciones { background: #fff1cc; color: #8a5a00; }
+.estado-recurso-no_aprobado { background: #fde2df; color: #a1271b; }
+.revision-recurso { display: flex; flex-direction: column; gap: 10px; padding: 14px 0; border-top: 1px solid var(--borde); margin-top: 14px; }
+.revision-actual { display: flex; align-items: center; gap: 10px; font-size: 0.85rem; }
+.revision-obs { margin: 0; }
+.revision-form { display: flex; flex-direction: column; gap: 10px; }
+.revision-form textarea {
+  padding: 9px 11px; border: 1px solid var(--borde); border-radius: 8px; font: inherit; font-size: 0.9rem; resize: vertical;
+}
+.revision-acciones { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.acceso-acciones { display: inline-flex; align-items: center; gap: 12px; }

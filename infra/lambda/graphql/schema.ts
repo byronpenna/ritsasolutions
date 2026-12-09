@@ -46,6 +46,13 @@ export const schema = buildSchema(`
     cliente
   }
 
+  enum EstadoRecurso {
+    pendiente
+    aprobado
+    aprobado_con_observaciones
+    no_aprobado
+  }
+
   enum DestinoArchivo {
     recursos
     contenido
@@ -76,6 +83,11 @@ export const schema = buildSchema(`
     autorTipo: AutorTipo!
     url: String!
     urlDescarga: String!
+    # revisión (solo recursos; null en archivos de contenido de publicaciones)
+    estado: EstadoRecurso
+    estadoObservaciones: String
+    estadoPor: String
+    estadoEn: String
     createdAt: String!
   }
 
@@ -197,6 +209,8 @@ export const schema = buildSchema(`
     esPlatformAdmin: Boolean!
     esTenantAdmin: Boolean!
     esCliente: Boolean!
+    # puede aprobar recursos/publicaciones (portal: aprobador; equipo: admin)
+    puedeAprobar: Boolean!
     cliente: ClienteRef
     tenant: Tenant
   }
@@ -208,6 +222,7 @@ export const schema = buildSchema(`
     rol: RolUsuario!
     activo: Boolean!
     clienteId: ID
+    puedeAprobar: Boolean!
     createdAt: String!
   }
 
@@ -325,9 +340,10 @@ export const schema = buildSchema(`
     eliminarCuentaSocial(id: ID!): Boolean!
 
     invitarUsuario(email: String!, nombre: String!, rol: RolUsuario!): Usuario!
-    actualizarUsuario(id: ID!, nombre: String, rol: RolUsuario, activo: Boolean): Usuario!
+    # puedeAprobar: solo para usuarios del portal
+    actualizarUsuario(id: ID!, nombre: String, rol: RolUsuario, activo: Boolean, puedeAprobar: Boolean): Usuario!
 
-    crearAccesoCliente(clienteId: ID!, email: String!, nombre: String!, password: String): Usuario!
+    crearAccesoCliente(clienteId: ID!, email: String!, nombre: String!, password: String, puedeAprobar: Boolean): Usuario!
 
     crearCarpeta(clienteId: ID, parentId: ID, nombre: String!): Carpeta!
     renombrarCarpeta(id: ID!, nombre: String!): Carpeta!
@@ -345,6 +361,8 @@ export const schema = buildSchema(`
     ): SubidaFirmada!
     registrarRecurso(clienteId: ID, carpetaId: ID, key: String!, nombre: String!): Archivo!
     eliminarRecurso(id: ID!): Boolean!
+    # observaciones obligatorias para aprobado_con_observaciones y no_aprobado
+    cambiarEstadoRecurso(id: ID!, estado: EstadoRecurso!, observaciones: String): Archivo!
 
     crearPublicacion(clienteId: ID!, input: PublicacionInput!): Publicacion!
     actualizarPublicacion(id: ID!, input: PublicacionInput!): Publicacion!

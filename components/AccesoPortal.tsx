@@ -15,6 +15,7 @@ export default function AccesoPortal({ clienteId, puedeGestionar }: { clienteId:
   const [nombre, setNombre] = useState('');
   const [password, setPassword] = useState('');
   const [enviarCorreo, setEnviarCorreo] = useState(false);
+  const [aprobador, setAprobador] = useState(false);
   const [guardando, setGuardando] = useState(false);
 
   useEffect(() => {
@@ -35,6 +36,7 @@ export default function AccesoPortal({ clienteId, puedeGestionar }: { clienteId:
         email: email.trim(),
         nombre: nombre.trim(),
         password: enviarCorreo ? null : password,
+        puedeAprobar: aprobador,
       });
       setAccesos((prev) => [...(prev ?? []), d.crearAccesoCliente]);
       setOk(
@@ -45,6 +47,7 @@ export default function AccesoPortal({ clienteId, puedeGestionar }: { clienteId:
       setEmail('');
       setNombre('');
       setPassword('');
+      setAprobador(false);
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -52,9 +55,10 @@ export default function AccesoPortal({ clienteId, puedeGestionar }: { clienteId:
     }
   }
 
-  async function toggle(u: Usuario) {
+  async function actualizar(u: Usuario, cambios: { activo?: boolean; puedeAprobar?: boolean }) {
+    setError('');
     try {
-      const d = await gqlRequest<{ actualizarUsuario: Usuario }>(MUTATION_ACTUALIZAR_USUARIO, { id: u.id, activo: !u.activo });
+      const d = await gqlRequest<{ actualizarUsuario: Usuario }>(MUTATION_ACTUALIZAR_USUARIO, { id: u.id, ...cambios });
       setAccesos((prev) => prev?.map((x) => (x.id === u.id ? d.actualizarUsuario : x)) ?? null);
     } catch (e) {
       setError((e as Error).message);
@@ -66,7 +70,9 @@ export default function AccesoPortal({ clienteId, puedeGestionar }: { clienteId:
       <section className="tarjeta">
         <h3>Usuarios con acceso al portal</h3>
         <p className="texto-suave">
-          Ven solo el calendario, los recursos y el contenido de este cliente. Pueden subir material, comentar y aprobar.
+          Ven solo el calendario, los recursos y el contenido de este cliente. Pueden subir material y comentar.
+          Solo los <strong>aprobadores</strong> cambian el estado de los recursos y aprueban o piden cambios en las
+          publicaciones.
         </p>
         {error && <div className="aviso aviso-error">{error}</div>}
         {accesos && accesos.length === 0 && <p className="texto-suave">Aún no hay accesos.</p>}
@@ -77,11 +83,27 @@ export default function AccesoPortal({ clienteId, puedeGestionar }: { clienteId:
                 <strong>{u.nombre}</strong>
                 <br />
                 <span className="texto-suave">{u.email}</span>
+                {u.puedeAprobar && (
+                  <>
+                    {' '}
+                    <span className="pill pill-violeta">aprobador</span>
+                  </>
+                )}
               </span>
               {puedeGestionar ? (
-                <button className="btn btn-secundario btn-chico" onClick={() => toggle(u)}>
-                  {u.activo ? 'Desactivar' : 'Reactivar'}
-                </button>
+                <span className="acceso-acciones">
+                  <label className="check" title="Puede aprobar recursos y publicaciones">
+                    <input
+                      type="checkbox"
+                      checked={u.puedeAprobar}
+                      onChange={(e) => actualizar(u, { puedeAprobar: e.target.checked })}
+                    />
+                    Aprobador
+                  </label>
+                  <button className="btn btn-secundario btn-chico" onClick={() => actualizar(u, { activo: !u.activo })}>
+                    {u.activo ? 'Desactivar' : 'Reactivar'}
+                  </button>
+                </span>
               ) : (
                 <span className="texto-suave">{u.activo ? 'Activo' : 'Inactivo'}</span>
               )}
@@ -102,6 +124,10 @@ export default function AccesoPortal({ clienteId, puedeGestionar }: { clienteId:
               <label>Email</label>
               <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
+            <label className="check span-2">
+              <input type="checkbox" checked={aprobador} onChange={(e) => setAprobador(e.target.checked)} />
+              Aprobador: puede aprobar recursos y publicaciones
+            </label>
             <label className="check span-2">
               <input type="checkbox" checked={enviarCorreo} onChange={(e) => setEnviarCorreo(e.target.checked)} />
               Enviar invitación por correo (Cognito genera una contraseña temporal)

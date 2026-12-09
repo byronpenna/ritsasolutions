@@ -27,6 +27,7 @@ export interface Yo {
   esPlatformAdmin: boolean;
   esTenantAdmin: boolean;
   esCliente: boolean;
+  puedeAprobar: boolean;
   cliente: { id: string; nombre: string } | null;
   tenant: Tenant | null;
 }
@@ -38,6 +39,7 @@ export interface Usuario {
   rol: RolUsuario;
   activo: boolean;
   clienteId: string | null;
+  puedeAprobar: boolean;
   createdAt: string;
 }
 
@@ -116,8 +118,14 @@ export interface Archivo {
   autorTipo: 'equipo' | 'cliente';
   url: string;
   urlDescarga: string;
+  estado: EstadoRecurso | null;
+  estadoObservaciones: string | null;
+  estadoPor: string | null;
+  estadoEn: string | null;
   createdAt: string;
 }
+
+export type EstadoRecurso = 'pendiente' | 'aprobado' | 'aprobado_con_observaciones' | 'no_aprobado';
 
 export interface ExploradorRecursos {
   carpeta: Carpeta | null;

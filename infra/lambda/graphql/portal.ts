@@ -7,9 +7,9 @@ import {
 import {
   construirSets,
   diferencias,
-  esTenantAdmin,
   esUuid,
   registrarActividad,
+  requireAprobador,
   requireTenantAdmin,
   withTenant,
   type Actor,
@@ -95,6 +95,11 @@ interface ArchivoRow {
   autor_tipo?: string;
   carpeta_id?: string | null;
   carpeta_ruta?: string | null;
+  // solo recursos (los archivos de contenido de una publicación no tienen)
+  estado?: string;
+  estado_observaciones?: string | null;
+  estado_por?: string | null;
+  estado_en?: Date | string | null;
   created_at: Date | string;
 }
 async function shapeArchivo(r: ArchivoRow) {
@@ -110,9 +115,20 @@ async function shapeArchivo(r: ArchivoRow) {
     autorTipo: r.autor_tipo ?? 'equipo',
     url,
     urlDescarga,
+    estado: r.estado ?? null,
+    estadoObservaciones: r.estado_observaciones ?? null,
+    estadoPor: r.estado_por ?? null,
+    estadoEn: r.estado_en ? new Date(r.estado_en).toISOString() : null,
     createdAt: new Date(r.created_at).toISOString(),
   };
 }
+
+const ESTADOS_RECURSO: Record<string, string> = {
+  pendiente: 'Pendiente',
+  aprobado: 'Aprobado',
+  aprobado_con_observaciones: 'Aprobado con observaciones',
+  no_aprobado: 'No aprobado',
+};
 
 interface ComentarioRow {
   id: string;
@@ -247,6 +263,7 @@ export const portalResolvers = {
         rol: u.rol,
         activo: u.activo,
         clienteId: u.cliente_id,
+        puedeAprobar: !!u.puede_aprobar,
         createdAt: new Date(u.created_at).toISOString(),
       }));
     }),
@@ -254,7 +271,7 @@ export const portalResolvers = {
   // Crea el usuario del portal. Con `password`: NO se envía correo y la
   // contraseña queda definitiva (AdminSetUserPassword Permanent). Sin
   // `password`: Cognito envía la invitación con contraseña temporal.
-  crearAccesoCliente: async ({ clienteId, email, nombre, password }: Args, ctx: ResolverContext) => {
+  crearAccesoCliente: async ({ clienteId, email, nombre, password, puedeAprobar }: Args, ctx: ResolverContext) => {
     requireTenantAdmin(ctx);
     return withTenant(ctx, async (c, tenantId, actor) => {
       const cliente = requireId(clienteId, 'Cliente');
@@ -264,9 +281,9 @@ export const portalResolvers = {
       if (!String(nombre).trim()) throw new Error('El nombre es obligatorio');
 
       const ins = await c.query(
-        `INSERT INTO usuarios (tenant_id, email, nombre, rol, cliente_id)
-         VALUES ($1, $2, $3, 'miembro', $4) RETURNING *`,
-        [tenantId, emailNorm, String(nombre).trim(), cliente]
+        `INSERT INTO usuarios (tenant_id, email, nombre, rol, cliente_id, puede_aprobar)
+         VALUES ($1, $2, $3, 'miembro', $4, $5) RETURNING *`,
+        [tenantId, emailNorm, String(nombre).trim(), cliente, puedeAprobar === true]
       );
 
       let sub: string | undefined;
@@ -312,7 +329,9 @@ export const portalResolvers = {
         accion: 'acceso.creado',
         entidad: 'usuario',
         entidadId: u.id,
-        descripcion: `Dio acceso al portal a ${emailNorm}${password ? ' (contraseña definida, sin correo)' : ' (invitación por correo)'}`,
+        descripcion: `Dio acceso al portal a ${emailNorm}${u.puede_aprobar ? ' como aprobador' : ''}${
+          password ? ' (contraseña definida, sin correo)' : ' (invitación por correo)'
+        }`,
         visibleCliente: false,
       });
       return {
@@ -322,6 +341,7 @@ export const portalResolvers = {
         rol: u.rol,
         activo: u.activo,
         clienteId: u.cliente_id,
+        puedeAprobar: !!u.puede_aprobar,
         createdAt: new Date(u.created_at).toISOString(),
       };
     });
@@ -658,6 +678,52 @@ export const portalResolvers = {
       PORTAL
     ),
 
+  // Estado de revisión de un recurso. Lo cambia el aprobador del cliente
+  // (portal con puede_aprobar) o un admin del tenant en su nombre.
+  cambiarEstadoRecurso: async ({ id, estado, observaciones }: Args, ctx: ResolverContext) =>
+    withTenant(
+      ctx,
+      async (c, tenantId, actor) => {
+        requireAprobador(ctx, actor);
+        if (!ESTADOS_RECURSO[estado]) throw new Error('Estado inválido');
+        const obs = String(observaciones ?? '').trim();
+        if ((estado === 'aprobado_con_observaciones' || estado === 'no_aprobado') && !obs) {
+          throw new Error('Escribe las observaciones para este estado');
+        }
+        if (obs.length > 2000) throw new Error('Las observaciones superan 2000 caracteres');
+        const recursoId = requireId(id, 'Archivo');
+        const antes = await c.query<ArchivoRow & { cliente_id: string }>('SELECT * FROM recursos WHERE id = $1', [recursoId]);
+        const previo = antes.rows[0];
+        if (!previo) throw new Error('Archivo no encontrado');
+        const pendiente = estado === 'pendiente';
+        const r = await c.query<ArchivoRow>(
+          `UPDATE recursos
+              SET estado = $2, estado_observaciones = $3, estado_por = $4, estado_en = $5
+            WHERE id = $1 RETURNING *`,
+          [recursoId, estado, obs || null, pendiente ? null : actor.nombre, pendiente ? null : new Date()]
+        );
+        const cambios = diferencias(
+          { estado: ESTADOS_RECURSO[previo.estado ?? 'pendiente'], obs: previo.estado_observaciones },
+          { estado: ESTADOS_RECURSO[estado], obs: obs || null },
+          { estado: 'Estado', obs: 'Observaciones' }
+        );
+        if (cambios.length) {
+          await registrarActividad(c, tenantId, actor, {
+            clienteId: previo.cliente_id,
+            accion: `recurso.${estado}`,
+            entidad: 'recurso',
+            entidadId: recursoId,
+            descripcion: `Marcó "${previo.nombre}" como ${ESTADOS_RECURSO[estado].toLowerCase()}${
+              actor.tipo === 'equipo' ? ' en nombre del cliente' : ''
+            }${obs ? `: "${obs.slice(0, 140)}${obs.length > 140 ? '…' : ''}"` : ''}`,
+            detalle: { cambios },
+          });
+        }
+        return shapeArchivo(r.rows[0]);
+      },
+      PORTAL
+    ),
+
   // ── Publicaciones (calendario + contenido)
   publicaciones: async ({ clienteId, desde, hasta, estados }: Args, ctx: ResolverContext) =>
     withTenant(
@@ -935,9 +1001,7 @@ export const portalResolvers = {
     withTenant(
       ctx,
       async (c, tenantId, actor) => {
-        if (actor.tipo === 'equipo' && !esTenantAdmin(ctx)) {
-          throw new Error('La aprobación la hace el cliente (o un admin en su nombre)');
-        }
+        requireAprobador(ctx, actor);
         const p = await c.query<{ id: string; cliente_id: string; estado: string }>(
           'SELECT id, cliente_id, estado FROM publicaciones WHERE id = $1',
           [requireId(id, 'Publicación')]
@@ -970,9 +1034,7 @@ export const portalResolvers = {
     withTenant(
       ctx,
       async (c, tenantId, actor) => {
-        if (actor.tipo === 'equipo' && !esTenantAdmin(ctx)) {
-          throw new Error('Solo el cliente (o un admin en su nombre) puede pedir cambios');
-        }
+        requireAprobador(ctx, actor);
         const texto = String(comentario ?? '').trim();
         if (!texto) throw new Error('Describe qué cambios necesitas');
         const p = await c.query<{ id: string; cliente_id: string; estado: string }>(

@@ -171,7 +171,7 @@ export default function ClienteDetallePage() {
       </div>
 
       {pestana === 'calendario' && <Calendario clienteId={cliente.id} esEquipo puedeAprobar={!!yo?.esTenantAdmin} />}
-      {pestana === 'recursos' && <Recursos clienteId={cliente.id} esEquipo />}
+      {pestana === 'recursos' && <Recursos clienteId={cliente.id} esEquipo puedeAprobar={!!yo?.esTenantAdmin} />}
       {pestana === 'contenido' && <Contenido clienteId={cliente.id} esEquipo puedeAprobar={!!yo?.esTenantAdmin} />}
       {pestana === 'fiscal' && (
         <div className="tarjeta-media">

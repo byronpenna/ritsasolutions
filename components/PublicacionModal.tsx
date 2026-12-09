@@ -28,6 +28,7 @@ import {
 } from '@/lib/constants';
 import { subirArchivo } from '@/lib/subida';
 import SelectorRecursos from './SelectorRecursos';
+import { EstadoBadge } from './Recursos';
 import type { Archivo, EstadoPublicacion, Plataforma, Publicacion, PublicacionInput } from '@/lib/types';
 
 interface Props {
@@ -481,6 +482,7 @@ function DetallePublicacion({
                     <span className="texto-suave" title={r.carpetaRuta ?? 'Recursos'}>
                       📁 {r.carpetaRuta ?? 'Recursos'}
                     </span>
+                    <EstadoBadge archivo={r} />
                     <span className="galeria-acciones">
                       <a href={r.urlDescarga}>Descargar</a>
                       <button className="link-peligro" onClick={() => desvincular(r)} disabled={ocupado}>

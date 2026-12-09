@@ -75,3 +75,12 @@ export function formatoFecha(fecha: string, opciones: Intl.DateTimeFormatOptions
 
 export const formatoFechaHora = (iso: string) =>
   new Intl.DateTimeFormat('es', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
+
+export const ESTADOS_RECURSO: { valor: import('./types').EstadoRecurso; etiqueta: string; requiereObservaciones: boolean }[] = [
+  { valor: 'pendiente', etiqueta: 'Pendiente', requiereObservaciones: false },
+  { valor: 'aprobado', etiqueta: 'Aprobado', requiereObservaciones: false },
+  { valor: 'aprobado_con_observaciones', etiqueta: 'Aprobado con observaciones', requiereObservaciones: true },
+  { valor: 'no_aprobado', etiqueta: 'No aprobado', requiereObservaciones: true },
+];
+export const etiquetaEstadoRecurso = (e: string | null | undefined) =>
+  ESTADOS_RECURSO.find((x) => x.valor === e)?.etiqueta ?? 'Pendiente';

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { gqlRequest } from '@/lib/graphql-client';
 import {
+  MUTATION_CAMBIAR_ESTADO_RECURSO,
   MUTATION_CREAR_CARPETA,
   MUTATION_ELIMINAR_CARPETA,
   MUTATION_MOVER_CARPETA,
@@ -12,14 +13,16 @@ import {
   MUTATION_RENOMBRAR_CARPETA,
   QUERY_RECURSOS,
 } from '@/lib/queries';
-import { esImagen, esVideo, formatoFechaHora, formatoTamano } from '@/lib/constants';
+import { ESTADOS_RECURSO, esImagen, esVideo, etiquetaEstadoRecurso, formatoFechaHora, formatoTamano } from '@/lib/constants';
 import { subirArchivo } from '@/lib/subida';
-import type { Archivo, Carpeta, ExploradorRecursos } from '@/lib/types';
+import type { Archivo, Carpeta, EstadoRecurso, ExploradorRecursos } from '@/lib/types';
 import Modal from './Modal';
 
 interface Props {
   clienteId?: string | null; // equipo: cliente elegido; portal: se ignora
   esEquipo: boolean;
+  // aprobador del cliente (portal) o admin del tenant (equipo)
+  puedeAprobar?: boolean;
 }
 
 // tipo MIME propio para distinguir "mover un item" de "soltar archivos del
@@ -36,7 +39,7 @@ interface Subida {
   error?: string;
 }
 
-export default function Recursos({ clienteId, esEquipo }: Props) {
+export default function Recursos({ clienteId, esEquipo, puedeAprobar = false }: Props) {
   const [carpetaId, setCarpetaId] = useState<string | null>(null);
   const [datos, setDatos] = useState<ExploradorRecursos | null>(null);
   const [error, setError] = useState('');
@@ -355,6 +358,7 @@ export default function Recursos({ clienteId, esEquipo }: Props) {
                 <span className="texto-suave">
                   {formatoTamano(a.tamano)} · {a.autorTipo === 'cliente' ? 'cliente' : 'equipo'}
                 </span>
+                <EstadoBadge archivo={a} />
               </div>
               <div className="item-acciones">
                 <a href={a.urlDescarga}>Descargar</a>
@@ -414,6 +418,15 @@ export default function Recursos({ clienteId, esEquipo }: Props) {
               <p className="texto-suave">Este tipo de archivo no tiene vista previa.</p>
             )}
           </div>
+          <RevisionRecurso
+            archivo={vista}
+            puedeAprobar={puedeAprobar}
+            esEquipo={esEquipo}
+            onCambio={(a) => {
+              setVista(a);
+              setDatos((prev) => (prev ? { ...prev, archivos: prev.archivos.map((x) => (x.id === a.id ? a : x)) } : prev));
+            }}
+          />
           <div className="acciones visor-pie">
             <span className="texto-suave empuja-izquierda">
               {formatoTamano(vista.tamano)} · subido por {vista.subidoPor ?? '—'} · {formatoFechaHora(vista.createdAt)}
@@ -479,5 +492,116 @@ function CarpetaModal({
         </div>
       </form>
     </Modal>
+  );
+}
+
+export function EstadoBadge({ archivo }: { archivo: Archivo }) {
+  if (!archivo.estado) return null;
+  return (
+    <span
+      className={`estado-recurso estado-recurso-${archivo.estado}`}
+      title={archivo.estadoObservaciones ?? undefined}
+    >
+      {etiquetaEstadoRecurso(archivo.estado)}
+    </span>
+  );
+}
+
+// Estado de revisión del recurso + formulario para cambiarlo (aprobador)
+function RevisionRecurso({
+  archivo,
+  puedeAprobar,
+  esEquipo,
+  onCambio,
+}: {
+  archivo: Archivo;
+  puedeAprobar: boolean;
+  esEquipo: boolean;
+  onCambio: (a: Archivo) => void;
+}) {
+  const [estado, setEstado] = useState<EstadoRecurso>(archivo.estado ?? 'pendiente');
+  const [observaciones, setObservaciones] = useState(archivo.estadoObservaciones ?? '');
+  const [guardando, setGuardando] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    setEstado(archivo.estado ?? 'pendiente');
+    setObservaciones(archivo.estadoObservaciones ?? '');
+    setError('');
+  }, [archivo]);
+
+  const requiere = ESTADOS_RECURSO.find((e) => e.valor === estado)?.requiereObservaciones ?? false;
+  const sinCambios = estado === (archivo.estado ?? 'pendiente') && observaciones.trim() === (archivo.estadoObservaciones ?? '');
+
+  async function guardar() {
+    setError('');
+    if (requiere && !observaciones.trim()) return setError('Escribe las observaciones para este estado');
+    setGuardando(true);
+    try {
+      const d = await gqlRequest<{ cambiarEstadoRecurso: Archivo }>(MUTATION_CAMBIAR_ESTADO_RECURSO, {
+        id: archivo.id,
+        estado,
+        observaciones: observaciones.trim() || null,
+      });
+      onCambio(d.cambiarEstadoRecurso);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setGuardando(false);
+    }
+  }
+
+  return (
+    <div className="revision-recurso">
+      <div className="revision-actual">
+        <EstadoBadge archivo={archivo} />
+        {archivo.estadoPor && (
+          <span className="texto-suave">
+            por {archivo.estadoPor}
+            {archivo.estadoEn ? ` · ${formatoFechaHora(archivo.estadoEn)}` : ''}
+          </span>
+        )}
+      </div>
+      {archivo.estadoObservaciones && <p className="notas revision-obs">{archivo.estadoObservaciones}</p>}
+
+      {puedeAprobar ? (
+        <div className="revision-form">
+          <div className="chips" role="radiogroup" aria-label="Estado del recurso">
+            {ESTADOS_RECURSO.map((e) => (
+              <button
+                key={e.valor}
+                type="button"
+                role="radio"
+                aria-checked={estado === e.valor}
+                className={`chip estado-chip-${e.valor}${estado === e.valor ? ' activo' : ''}`}
+                onClick={() => setEstado(e.valor)}
+              >
+                {e.etiqueta}
+              </button>
+            ))}
+          </div>
+          {(requiere || observaciones) && (
+            <textarea
+              rows={3}
+              value={observaciones}
+              onChange={(e) => setObservaciones(e.target.value)}
+              maxLength={2000}
+              placeholder={requiere ? 'Observaciones (obligatorias)' : 'Observaciones (opcional)'}
+            />
+          )}
+          {error && <div className="aviso aviso-error">{error}</div>}
+          <div className="revision-acciones">
+            {esEquipo && <small className="texto-suave">Como admin, cambias el estado en nombre del cliente.</small>}
+            <button className="btn btn-primario btn-chico" onClick={guardar} disabled={guardando || sinCambios}>
+              {guardando ? 'Guardando…' : 'Guardar estado'}
+            </button>
+          </div>
+        </div>
+      ) : (
+        !esEquipo && (
+          <small className="texto-suave">Solo los aprobadores de tu empresa pueden cambiar el estado.</small>
+        )
+      )}
+    </div>
   );
 }

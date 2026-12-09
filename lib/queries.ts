@@ -1,4 +1,4 @@
-const USUARIO_FIELDS = `id email nombre rol activo clienteId createdAt`;
+const USUARIO_FIELDS = `id email nombre rol activo clienteId puedeAprobar createdAt`;
 const CUENTA_FIELDS = `id clienteId plataforma handle url seguidores estado accesoNotas updatedAt`;
 const CLIENTE_FIELDS = `
   id nombre razonSocial industria contactoNombre contactoEmail contactoTelefono sitioWeb
@@ -9,7 +9,7 @@ const CLIENTE_FIELDS = `
 const TENANT_FIELDS = `id slug nombre activo createdAt`;
 
 export const QUERY_YO = `query {
-  yo { sub email groups esPlatformAdmin esTenantAdmin esCliente cliente { id nombre } tenant { ${TENANT_FIELDS} } }
+  yo { sub email groups esPlatformAdmin esTenantAdmin esCliente puedeAprobar cliente { id nombre } tenant { ${TENANT_FIELDS} } }
 }`;
 
 export const QUERY_TENANTS = `query { tenants { ${TENANT_FIELDS} } }`;
@@ -50,12 +50,15 @@ export const QUERY_USUARIOS = `query { usuarios { ${USUARIO_FIELDS} } }`;
 export const MUTATION_INVITAR_USUARIO = `mutation($email: String!, $nombre: String!, $rol: RolUsuario!) {
   invitarUsuario(email: $email, nombre: $nombre, rol: $rol) { ${USUARIO_FIELDS} }
 }`;
-export const MUTATION_ACTUALIZAR_USUARIO = `mutation($id: ID!, $nombre: String, $rol: RolUsuario, $activo: Boolean) {
-  actualizarUsuario(id: $id, nombre: $nombre, rol: $rol, activo: $activo) { ${USUARIO_FIELDS} }
+export const MUTATION_ACTUALIZAR_USUARIO = `mutation(
+  $id: ID!, $nombre: String, $rol: RolUsuario, $activo: Boolean, $puedeAprobar: Boolean
+) {
+  actualizarUsuario(id: $id, nombre: $nombre, rol: $rol, activo: $activo, puedeAprobar: $puedeAprobar) { ${USUARIO_FIELDS} }
 }`;
 
 // ── Portal: accesos, recursos, publicaciones
-const ARCHIVO_FIELDS = `id carpetaId carpetaRuta nombre contentType tamano subidoPor autorTipo url urlDescarga createdAt`;
+const ARCHIVO_FIELDS = `id carpetaId carpetaRuta nombre contentType tamano subidoPor autorTipo url urlDescarga
+  estado estadoObservaciones estadoPor estadoEn createdAt`;
 const CARPETA_FIELDS = `id parentId nombre creadoPor createdAt`;
 const PUBLICACION_FIELDS = `
   id clienteId titulo copy plataformas fecha hora estado aprobadaPor aprobadaEn createdAt updatedAt
@@ -65,8 +68,12 @@ const PUBLICACION_FIELDS = `
 `;
 
 export const QUERY_ACCESOS_CLIENTE = `query($clienteId: ID!) { accesosCliente(clienteId: $clienteId) { ${USUARIO_FIELDS} } }`;
-export const MUTATION_CREAR_ACCESO_CLIENTE = `mutation($clienteId: ID!, $email: String!, $nombre: String!, $password: String) {
-  crearAccesoCliente(clienteId: $clienteId, email: $email, nombre: $nombre, password: $password) { ${USUARIO_FIELDS} }
+export const MUTATION_CREAR_ACCESO_CLIENTE = `mutation(
+  $clienteId: ID!, $email: String!, $nombre: String!, $password: String, $puedeAprobar: Boolean
+) {
+  crearAccesoCliente(
+    clienteId: $clienteId, email: $email, nombre: $nombre, password: $password, puedeAprobar: $puedeAprobar
+  ) { ${USUARIO_FIELDS} }
 }`;
 
 export const QUERY_RECURSOS = `query($clienteId: ID, $carpetaId: ID) {
@@ -161,4 +168,8 @@ export const QUERY_ACTIVIDAD = `query($clienteId: ID, $antesDe: String, $limite:
     id clienteId clienteNombre actorNombre actorEmail actorTipo accion entidad entidadId
     descripcion detalle createdAt cursor
   }
+}`;
+
+export const MUTATION_CAMBIAR_ESTADO_RECURSO = `mutation($id: ID!, $estado: EstadoRecurso!, $observaciones: String) {
+  cambiarEstadoRecurso(id: $id, estado: $estado, observaciones: $observaciones) { ${ARCHIVO_FIELDS} }
 }`;

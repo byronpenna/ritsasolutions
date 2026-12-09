@@ -73,7 +73,12 @@ const ETIQUETAS_CUENTA: Record<string, string> = {
   acceso_notas: 'Notas de acceso',
 };
 
-const ETIQUETAS_USUARIO: Record<string, string> = { nombre: 'Nombre', rol: 'Rol', activo: 'Activo' };
+const ETIQUETAS_USUARIO: Record<string, string> = {
+  nombre: 'Nombre',
+  rol: 'Rol',
+  activo: 'Activo',
+  puede_aprobar: 'Aprobador',
+};
 
 const COLUMNAS_CUENTA: Record<string, string> = {
   plataforma: 'plataforma',
@@ -108,6 +113,7 @@ export interface UsuarioRow {
   activo: boolean;
   cognito_sub: string | null;
   cliente_id?: string | null;
+  puede_aprobar?: boolean;
   created_at: Date;
 }
 export const shapeUsuario = (r: UsuarioRow) => ({
@@ -117,6 +123,7 @@ export const shapeUsuario = (r: UsuarioRow) => ({
   rol: r.rol,
   activo: r.activo,
   clienteId: r.cliente_id ?? null,
+  puedeAprobar: !!r.cliente_id && !!r.puede_aprobar,
   createdAt: new Date(r.created_at).toISOString(),
 });
 
@@ -229,11 +236,13 @@ export const rootValue = {
     }
     // usuario del portal: se resuelve contra la base (usuarios.cliente_id)
     let cliente: { id: string; nombre: string } | null = null;
+    let puedeAprobar = false;
     if (tenant) {
       cliente = await withTenant(
         ctx,
         async (c, _t, actor) => {
           if (!actor.clienteId) return null;
+          puedeAprobar = actor.puedeAprobar;
           const r = await c.query<{ id: string; nombre: string }>('SELECT id, nombre FROM clientes WHERE id = $1', [
             actor.clienteId,
           ]);
@@ -249,6 +258,8 @@ export const rootValue = {
       esPlatformAdmin: esPlatformAdmin(ctx),
       esTenantAdmin: !cliente && esTenantAdmin(ctx),
       esCliente: !!cliente,
+      // portal: permiso de aprobador; equipo: el admin del tenant aprueba
+      puedeAprobar: cliente ? puedeAprobar : esTenantAdmin(ctx),
       cliente,
       tenant,
     };
@@ -571,12 +582,20 @@ export const rootValue = {
       if (u.cliente_id && args.rol && args.rol !== u.rol) {
         throw new Error('Un acceso de cliente no puede cambiar de rol');
       }
+      if (args.puedeAprobar === null) delete args.puedeAprobar;
+      if (typeof args.puedeAprobar === 'boolean' && !u.cliente_id) {
+        throw new Error('El permiso de aprobador es solo para usuarios del portal');
+      }
       const esUnoMismo = u.cognito_sub === ctx.sub;
       if (esUnoMismo && (args.activo === false || args.rol === 'miembro')) {
         throw new Error('No puedes quitarte el rol de admin ni desactivarte a ti mismo');
       }
 
-      const { sets, values } = construirSets(args, { nombre: 'nombre', rol: 'rol', activo: 'activo' }, 2);
+      const { sets, values } = construirSets(
+        args,
+        { nombre: 'nombre', rol: 'rol', activo: 'activo', puedeAprobar: 'puede_aprobar' },
+        2
+      );
       const r = sets.length
         ? await c.query<UsuarioRow>(`UPDATE usuarios SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, [id, ...values])
         : actual;

@@ -13,7 +13,7 @@ export default function PortalCalendario() {
           <p className="subtitulo">Lo que tenemos planificado para {yo?.cliente?.nombre}</p>
         </div>
       </div>
-      <Calendario esEquipo={false} puedeAprobar />
+      <Calendario esEquipo={false} puedeAprobar={!!yo?.puedeAprobar} />
     </>
   );
 }

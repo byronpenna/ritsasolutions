@@ -409,6 +409,42 @@ DROP TRIGGER IF EXISTS datos_fiscales_set_updated_at ON ritsa.datos_fiscales;
 CREATE TRIGGER datos_fiscales_set_updated_at BEFORE UPDATE ON ritsa.datos_fiscales
     FOR EACH ROW EXECUTE FUNCTION ritsa.set_updated_at();
 
+-- ── Aprobación de recursos y permiso de aprobador ───────────────────────
+-- Cada recurso tiene un estado de revisión (por defecto pendiente). Lo
+-- cambia un usuario del portal con puede_aprobar o, en su nombre, un admin
+-- del tenant. Ese mismo permiso es el que aprueba/pide cambios en
+-- publicaciones. observaciones es obligatoria para "aprobado con
+-- observaciones" y "no aprobado" (lo exige el resolver).
+DO $$ BEGIN
+    CREATE TYPE ritsa.estado_recurso AS ENUM ('pendiente', 'aprobado', 'aprobado_con_observaciones', 'no_aprobado');
+EXCEPTION WHEN duplicate_object THEN NULL;
+END $$;
+
+ALTER TABLE ritsa.recursos ADD COLUMN IF NOT EXISTS estado ritsa.estado_recurso NOT NULL DEFAULT 'pendiente';
+ALTER TABLE ritsa.recursos ADD COLUMN IF NOT EXISTS estado_observaciones TEXT;
+ALTER TABLE ritsa.recursos ADD COLUMN IF NOT EXISTS estado_por TEXT;
+ALTER TABLE ritsa.recursos ADD COLUMN IF NOT EXISTS estado_en TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS recursos_cliente_estado_idx ON ritsa.recursos (cliente_id, estado);
+
+-- Permiso de aprobador para usuarios del portal (en el equipo no aplica:
+-- ahí aprueba el admin del tenant). Al crear la columna por primera vez,
+-- los accesos que YA existían conservan lo que podían hacer (aprobar);
+-- los nuevos nacen sin el permiso.
+DO $$ BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+         WHERE table_schema = 'ritsa' AND table_name = 'usuarios' AND column_name = 'puede_aprobar'
+    ) THEN
+        ALTER TABLE ritsa.usuarios ADD COLUMN puede_aprobar BOOLEAN NOT NULL DEFAULT false;
+        -- FORCE RLS sin app.tenant_id fijado dejaría el UPDATE en 0 filas:
+        -- se quita un momento (la migración es la dueña) y el bloque de
+        -- RLS de abajo lo vuelve a forzar.
+        ALTER TABLE ritsa.usuarios NO FORCE ROW LEVEL SECURITY;
+        UPDATE ritsa.usuarios SET puede_aprobar = true WHERE cliente_id IS NOT NULL;
+        ALTER TABLE ritsa.usuarios FORCE ROW LEVEL SECURITY;
+    END IF;
+END $$;
+
 -- ── Log de actividad (auditoría) ────────────────────────────────────────
 -- Quién hizo qué y cuándo sobre los datos del tenant/cliente. Lo escribe
 -- registrarActividad (infra/lambda/graphql/core.ts) DENTRO de la misma

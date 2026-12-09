@@ -50,6 +50,8 @@ export interface Actor {
   nombre: string;
   email: string | null;
   clienteId: string | null;
+  // usuario del portal con permiso de aprobador (recursos y publicaciones)
+  puedeAprobar: boolean;
 }
 
 interface OpcionesTenant {
@@ -89,8 +91,14 @@ export async function withTenant<T>(
 
     // un token sigue vivo hasta 8h aunque se desactive al usuario en
     // Cognito: se corta aquí también contra el espejo en la base
-    const yo = await client.query<{ id: string; nombre: string; activo: boolean; cliente_id: string | null }>(
-      'SELECT id, nombre, activo, cliente_id FROM usuarios WHERE cognito_sub = $1',
+    const yo = await client.query<{
+      id: string;
+      nombre: string;
+      activo: boolean;
+      cliente_id: string | null;
+      puede_aprobar: boolean;
+    }>(
+      'SELECT id, nombre, activo, cliente_id, puede_aprobar FROM usuarios WHERE cognito_sub = $1',
       [ctx.sub]
     );
     const fila = yo.rows[0];
@@ -105,8 +113,16 @@ export async function withTenant<T>(
           nombre: fila.nombre,
           email: ctx.email ?? null,
           clienteId: fila.cliente_id,
+          puedeAprobar: !!fila.cliente_id && fila.puede_aprobar,
         }
-      : { tipo: 'equipo', usuarioId: null, nombre: ctx.email || 'Equipo', email: ctx.email ?? null, clienteId: null };
+      : {
+          tipo: 'equipo',
+          usuarioId: null,
+          nombre: ctx.email || 'Equipo',
+          email: ctx.email ?? null,
+          clienteId: null,
+          puedeAprobar: false,
+        };
 
     if (actor.clienteId) {
       if (!opciones.portal) throw new Error('No tienes acceso a esta sección');
@@ -238,4 +254,15 @@ export function diferencias(
     if (de !== a) cambios.push({ campo: etiqueta, de, a });
   }
   return cambios;
+}
+
+// Quién aprueba (recursos y publicaciones): en el portal, solo usuarios con
+// permiso de aprobador; en el equipo, el admin del tenant (en nombre del
+// cliente). Lanza error si no puede.
+export function requireAprobador(ctx: ResolverContext | undefined, actor: Actor) {
+  if (actor.tipo === 'cliente') {
+    if (!actor.puedeAprobar) throw new Error('Tu usuario no tiene permiso de aprobador. Pídeselo al equipo.');
+    return;
+  }
+  if (!esTenantAdmin(ctx)) throw new Error('Solo el aprobador del cliente (o un admin en su nombre) puede aprobar');
 }

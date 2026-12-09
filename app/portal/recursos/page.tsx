@@ -1,8 +1,10 @@
 'use client';
 
 import Recursos from '@/components/Recursos';
+import { useYo } from '@/components/AppShell';
 
 export default function PortalRecursos() {
+  const { yo } = useYo();
   return (
     <>
       <div className="cabecera-pagina">
@@ -11,7 +13,7 @@ export default function PortalRecursos() {
           <p className="subtitulo">Sube fotos, videos y material para que el equipo produzca tus publicaciones</p>
         </div>
       </div>
-      <Recursos esEquipo={false} />
+      <Recursos esEquipo={false} puedeAprobar={!!yo?.puedeAprobar} />
     </>
   );
 }
