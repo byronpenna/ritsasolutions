@@ -31,6 +31,7 @@ import Recursos from '@/components/Recursos';
 import Contenido from '@/components/Contenido';
 import AccesoPortal from '@/components/AccesoPortal';
 import DatosFiscales from '@/components/DatosFiscales';
+import Actividad from '@/components/Actividad';
 
 const PESTANAS = [
   { clave: 'datos', etiqueta: 'Datos' },
@@ -39,6 +40,7 @@ const PESTANAS = [
   { clave: 'recursos', etiqueta: 'Recursos' },
   { clave: 'contenido', etiqueta: 'Contenido' },
   { clave: 'acceso', etiqueta: 'Acceso al portal' },
+  { clave: 'actividad', etiqueta: 'Actividad' },
 ] as const;
 type Pestana = (typeof PESTANAS)[number]['clave'];
 
@@ -176,6 +178,7 @@ export default function ClienteDetallePage() {
           <DatosFiscales ambito="cliente" clienteId={cliente.id} puedeEditar />
         </div>
       )}
+      {pestana === 'actividad' && <Actividad clienteId={cliente.id} />}
       {pestana === 'acceso' && <AccesoPortal clienteId={cliente.id} puedeGestionar={!!yo?.esTenantAdmin} />}
 
       {pestana === 'datos' && (

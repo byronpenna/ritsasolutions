@@ -73,6 +73,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         { href: '/portal/calendario', etiqueta: 'Calendario' },
         { href: '/portal/recursos', etiqueta: 'Recursos' },
         { href: '/portal/contenido', etiqueta: 'Contenido' },
+        { href: '/portal/actividad', etiqueta: 'Actividad' },
         { href: '/portal/configuracion', etiqueta: 'Configuración' },
         { href: '/cuenta', etiqueta: 'Mi cuenta' },
       ]
@@ -80,6 +81,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     { href: '/', etiqueta: 'Resumen' },
     { href: '/clientes', etiqueta: 'Clientes' },
     { href: '/usuarios', etiqueta: 'Equipo' },
+    { href: '/actividad', etiqueta: 'Actividad' },
     { href: '/configuracion', etiqueta: 'Configuración' },
     ...(yo?.esPlatformAdmin ? [{ href: '/tenants', etiqueta: 'Tenants' }] : []),
     { href: '/cuenta', etiqueta: 'Mi cuenta' },

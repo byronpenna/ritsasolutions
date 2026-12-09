@@ -48,6 +48,7 @@ export interface Actor {
   tipo: 'equipo' | 'cliente';
   usuarioId: string | null;
   nombre: string;
+  email: string | null;
   clienteId: string | null;
 }
 
@@ -102,9 +103,10 @@ export async function withTenant<T>(
           tipo: fila.cliente_id ? 'cliente' : 'equipo',
           usuarioId: fila.id,
           nombre: fila.nombre,
+          email: ctx.email ?? null,
           clienteId: fila.cliente_id,
         }
-      : { tipo: 'equipo', usuarioId: null, nombre: ctx.email || 'Equipo', clienteId: null };
+      : { tipo: 'equipo', usuarioId: null, nombre: ctx.email || 'Equipo', email: ctx.email ?? null, clienteId: null };
 
     if (actor.clienteId) {
       if (!opciones.portal) throw new Error('No tienes acceso a esta sección');
@@ -172,3 +174,68 @@ export function construirSets(input: Record<string, unknown>, columnas: Record<s
   return { sets, values };
 }
 
+
+// ── Log de actividad ────────────────────────────────────────────────────
+// Se llama DENTRO de withTenant con el mismo client: el registro queda en
+// la misma transacción que el cambio (si algo falla, no queda log falso).
+export interface EventoActividad {
+  clienteId: string | null;
+  accion: string; // ej. 'recurso.subido', 'publicacion.actualizada'
+  entidad: string; // ej. 'recurso', 'publicacion'
+  entidadId?: string | null;
+  descripcion: string; // texto legible: 'Subió "foto.jpg" a Recursos'
+  detalle?: Record<string, unknown> | null;
+  // false = solo el equipo lo ve (datos internos: fee, notas, accesos…)
+  visibleCliente?: boolean;
+}
+
+export async function registrarActividad(c: PoolClient, tenantId: string, actor: Actor, ev: EventoActividad) {
+  await c.query(
+    `INSERT INTO actividad
+       (tenant_id, cliente_id, actor_usuario_id, actor_nombre, actor_email, actor_tipo,
+        accion, entidad, entidad_id, descripcion, detalle, visible_cliente)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
+    [
+      tenantId,
+      ev.clienteId,
+      actor.usuarioId,
+      actor.nombre,
+      actor.email,
+      actor.tipo,
+      ev.accion,
+      ev.entidad,
+      ev.entidadId ?? null,
+      ev.descripcion.slice(0, 1000),
+      ev.detalle ? JSON.stringify(ev.detalle) : null,
+      ev.visibleCliente ?? true,
+    ]
+  );
+}
+
+export interface Cambio {
+  campo: string;
+  de: unknown;
+  a: unknown;
+}
+
+// compara una fila antes/después (columnas de la base) y devuelve solo lo
+// que cambió, con etiqueta legible. Normaliza fechas/números a texto.
+export function diferencias(
+  antes: Record<string, unknown> | null | undefined,
+  despues: Record<string, unknown> | null | undefined,
+  etiquetas: Record<string, string>
+): Cambio[] {
+  const norm = (v: unknown) => {
+    if (v === undefined || v === null || v === '') return null;
+    if (v instanceof Date) return v.toISOString().slice(0, 10);
+    if (Array.isArray(v)) return v.join(', ');
+    return String(v);
+  };
+  const cambios: Cambio[] = [];
+  for (const [columna, etiqueta] of Object.entries(etiquetas)) {
+    const de = norm(antes?.[columna]);
+    const a = norm(despues?.[columna]);
+    if (de !== a) cambios.push({ campo: etiqueta, de, a });
+  }
+  return cambios;
+}

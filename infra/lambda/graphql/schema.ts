@@ -164,6 +164,24 @@ export const schema = buildSchema(`
     quitarTarjeta: Boolean
   }
 
+  # log de actividad; detalle = JSON ({ cambios: [{ campo, de, a }] , ... })
+  type Actividad {
+    id: ID!
+    clienteId: ID
+    clienteNombre: String
+    actorNombre: String!
+    actorEmail: String
+    actorTipo: AutorTipo!
+    accion: String!
+    entidad: String!
+    entidadId: ID
+    descripcion: String!
+    detalle: String
+    createdAt: String!
+    # pásalo como antesDe para la página siguiente
+    cursor: String!
+  }
+
   type Tenant {
     id: ID!
     slug: String!
@@ -289,6 +307,9 @@ export const schema = buildSchema(`
     # datos fiscales: del tenant (equipo) y del cliente (portal: siempre el suyo)
     datosFiscalesTenant: DatosFiscales
     datosFiscalesCliente(clienteId: ID): DatosFiscales
+
+    # equipo: clienteId opcional (sin él, todo el tenant); portal: el suyo
+    actividad(clienteId: ID, antesDe: String, limite: Int): [Actividad!]!
   }
 
   type Mutation {

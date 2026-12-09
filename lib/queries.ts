@@ -154,3 +154,11 @@ export const MUTATION_SOLICITAR_SUBIDA_TARJETA = `mutation(
     paraTenant: $paraTenant, clienteId: $clienteId, nombre: $nombre, contentType: $contentType, tamano: $tamano
   ) { key uploadUrl contentType }
 }`;
+
+// ── Log de actividad
+export const QUERY_ACTIVIDAD = `query($clienteId: ID, $antesDe: String, $limite: Int) {
+  actividad(clienteId: $clienteId, antesDe: $antesDe, limite: $limite) {
+    id clienteId clienteNombre actorNombre actorEmail actorTipo accion entidad entidadId
+    descripcion detalle createdAt cursor
+  }
+}`;

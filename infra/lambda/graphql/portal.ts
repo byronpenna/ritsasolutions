@@ -4,7 +4,17 @@ import {
   AdminCreateUserCommand,
   AdminSetUserPasswordCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { construirSets, esTenantAdmin, esUuid, requireTenantAdmin, withTenant, type Actor, type ResolverContext } from './core';
+import {
+  construirSets,
+  diferencias,
+  esTenantAdmin,
+  esUuid,
+  registrarActividad,
+  requireTenantAdmin,
+  withTenant,
+  type Actor,
+  type ResolverContext,
+} from './core';
 import {
   TAMANO_MAXIMO,
   borrarObjetos,
@@ -42,6 +52,22 @@ async function asegurarCliente(c: PoolClient, clienteId: string) {
   const r = await c.query('SELECT 1 FROM clientes WHERE id = $1', [clienteId]);
   if (r.rowCount === 0) throw new Error('Cliente no encontrado');
 }
+
+// para el log: "la carpeta "Fotos"" o "la raíz de Recursos"
+async function nombreCarpeta(c: PoolClient, carpetaId: string | null | undefined) {
+  if (!carpetaId) return 'la raíz de Recursos';
+  const r = await c.query<{ nombre: string }>('SELECT nombre FROM recurso_carpetas WHERE id = $1', [carpetaId]);
+  return r.rows[0] ? `la carpeta "${r.rows[0].nombre}"` : 'una carpeta';
+}
+
+const ETIQUETAS_PUBLICACION: Record<string, string> = {
+  titulo: 'Título',
+  copy: 'Copy',
+  plataformas: 'Plataformas',
+  fecha: 'Fecha',
+  hora: 'Hora',
+  estado: 'Estado',
+};
 
 // ── Shapers ─────────────────────────────────────────────────────────────
 interface CarpetaRow {
@@ -230,7 +256,7 @@ export const portalResolvers = {
   // `password`: Cognito envía la invitación con contraseña temporal.
   crearAccesoCliente: async ({ clienteId, email, nombre, password }: Args, ctx: ResolverContext) => {
     requireTenantAdmin(ctx);
-    return withTenant(ctx, async (c, tenantId) => {
+    return withTenant(ctx, async (c, tenantId, actor) => {
       const cliente = requireId(clienteId, 'Cliente');
       await asegurarCliente(c, cliente);
       const emailNorm = String(email).trim().toLowerCase();
@@ -281,6 +307,14 @@ export const portalResolvers = {
 
       const upd = await c.query('UPDATE usuarios SET cognito_sub = $2 WHERE id = $1 RETURNING *', [ins.rows[0].id, sub]);
       const u = upd.rows[0];
+      await registrarActividad(c, tenantId, actor, {
+        clienteId: cliente,
+        accion: 'acceso.creado',
+        entidad: 'usuario',
+        entidadId: u.id,
+        descripcion: `Dio acceso al portal a ${emailNorm}${password ? ' (contraseña definida, sin correo)' : ' (invitación por correo)'}`,
+        visibleCliente: false,
+      });
       return {
         id: u.id,
         email: u.email,
@@ -355,6 +389,13 @@ export const portalResolvers = {
            VALUES ($1, $2, $3, $4, $5) RETURNING *`,
           [tenantId, cliente, parentId || null, limpio, actor.nombre]
         );
+        await registrarActividad(c, tenantId, actor, {
+          clienteId: cliente,
+          accion: 'carpeta.creada',
+          entidad: 'carpeta',
+          entidadId: r.rows[0].id,
+          descripcion: `Creó la carpeta "${limpio}" en ${await nombreCarpeta(c, parentId || null)}`,
+        });
         return shapeCarpeta(r.rows[0]);
       },
       PORTAL
@@ -363,14 +404,27 @@ export const portalResolvers = {
   renombrarCarpeta: async ({ id, nombre }: Args, ctx: ResolverContext) =>
     withTenant(
       ctx,
-      async (c) => {
+      async (c, tenantId, actor) => {
         const limpio = String(nombre ?? '').trim();
         if (!limpio) throw new Error('El nombre de la carpeta es obligatorio');
-        const r = await c.query<CarpetaRow>('UPDATE recurso_carpetas SET nombre = $2 WHERE id = $1 RETURNING *', [
+        const antes = await c.query<{ nombre: string }>('SELECT nombre FROM recurso_carpetas WHERE id = $1', [
           requireId(id, 'Carpeta'),
-          limpio,
         ]);
+        const r = await c.query<CarpetaRow & { cliente_id: string }>(
+          'UPDATE recurso_carpetas SET nombre = $2 WHERE id = $1 RETURNING *',
+          [id, limpio]
+        );
         if (!r.rows[0]) throw new Error('Carpeta no encontrada');
+        if (antes.rows[0]?.nombre !== limpio) {
+          await registrarActividad(c, tenantId, actor, {
+            clienteId: r.rows[0].cliente_id,
+            accion: 'carpeta.renombrada',
+            entidad: 'carpeta',
+            entidadId: r.rows[0].id,
+            descripcion: `Renombró la carpeta "${antes.rows[0]?.nombre}" a "${limpio}"`,
+            detalle: { cambios: [{ campo: 'Nombre', de: antes.rows[0]?.nombre ?? null, a: limpio }] },
+          });
+        }
         return shapeCarpeta(r.rows[0]);
       },
       PORTAL
@@ -382,11 +436,12 @@ export const portalResolvers = {
   moverCarpeta: async ({ id, destinoId }: Args, ctx: ResolverContext) =>
     withTenant(
       ctx,
-      async (c) => {
+      async (c, tenantId, actor) => {
         const carpetaId = requireId(id, 'Carpeta');
-        const actual = await c.query<{ cliente_id: string }>('SELECT cliente_id FROM recurso_carpetas WHERE id = $1', [
-          carpetaId,
-        ]);
+        const actual = await c.query<{ cliente_id: string; nombre: string; parent_id: string | null }>(
+          'SELECT cliente_id, nombre, parent_id FROM recurso_carpetas WHERE id = $1',
+          [carpetaId]
+        );
         if (!actual.rows[0]) throw new Error('Carpeta no encontrada');
         let destino: string | null = null;
         if (destinoId) {
@@ -408,10 +463,20 @@ export const portalResolvers = {
             throw new Error('No puedes mover una carpeta dentro de una de sus subcarpetas');
           }
         }
+        const origen = await nombreCarpeta(c, actual.rows[0].parent_id);
         const r = await c.query<CarpetaRow>('UPDATE recurso_carpetas SET parent_id = $2 WHERE id = $1 RETURNING *', [
           carpetaId,
           destino,
         ]);
+        if (actual.rows[0].parent_id !== destino) {
+          await registrarActividad(c, tenantId, actor, {
+            clienteId: actual.rows[0].cliente_id,
+            accion: 'carpeta.movida',
+            entidad: 'carpeta',
+            entidadId: carpetaId,
+            descripcion: `Movió la carpeta "${actual.rows[0].nombre}" de ${origen} a ${await nombreCarpeta(c, destino)}`,
+          });
+        }
         return shapeCarpeta(r.rows[0]);
       },
       PORTAL
@@ -421,9 +486,12 @@ export const portalResolvers = {
   moverRecurso: async ({ id, carpetaId }: Args, ctx: ResolverContext) =>
     withTenant(
       ctx,
-      async (c) => {
+      async (c, tenantId, actor) => {
         const recursoId = requireId(id, 'Archivo');
-        const actual = await c.query<{ cliente_id: string }>('SELECT cliente_id FROM recursos WHERE id = $1', [recursoId]);
+        const actual = await c.query<{ cliente_id: string; nombre: string; carpeta_id: string | null }>(
+          'SELECT cliente_id, nombre, carpeta_id FROM recursos WHERE id = $1',
+          [recursoId]
+        );
         if (!actual.rows[0]) throw new Error('Archivo no encontrado');
         if (carpetaId) {
           const p = await c.query('SELECT 1 FROM recurso_carpetas WHERE id = $1 AND cliente_id = $2', [
@@ -432,10 +500,20 @@ export const portalResolvers = {
           ]);
           if (p.rowCount === 0) throw new Error('Carpeta destino no encontrada');
         }
+        const origen = await nombreCarpeta(c, actual.rows[0].carpeta_id);
         const r = await c.query<ArchivoRow>('UPDATE recursos SET carpeta_id = $2 WHERE id = $1 RETURNING *', [
           recursoId,
           carpetaId || null,
         ]);
+        if ((actual.rows[0].carpeta_id ?? null) !== (carpetaId || null)) {
+          await registrarActividad(c, tenantId, actor, {
+            clienteId: actual.rows[0].cliente_id,
+            accion: 'recurso.movido',
+            entidad: 'recurso',
+            entidadId: recursoId,
+            descripcion: `Movió "${actual.rows[0].nombre}" de ${origen} a ${await nombreCarpeta(c, carpetaId || null)}`,
+          });
+        }
         return shapeArchivo(r.rows[0]);
       },
       PORTAL
@@ -445,7 +523,7 @@ export const portalResolvers = {
   eliminarCarpeta: async ({ id }: Args, ctx: ResolverContext) =>
     withTenant(
       ctx,
-      async (c) => {
+      async (c, tenantId, actor) => {
         const carpetaId = requireId(id, 'Carpeta');
         const keys = await c.query<{ s3_key: string }>(
           `WITH RECURSIVE arbol AS (
@@ -455,8 +533,18 @@ export const portalResolvers = {
            ) SELECT r.s3_key FROM recursos r JOIN arbol ON r.carpeta_id = arbol.id`,
           [carpetaId]
         );
-        const r = await c.query('DELETE FROM recurso_carpetas WHERE id = $1', [carpetaId]);
+        const r = await c.query<{ nombre: string; cliente_id: string }>(
+          'DELETE FROM recurso_carpetas WHERE id = $1 RETURNING nombre, cliente_id',
+          [carpetaId]
+        );
         if (r.rowCount === 0) throw new Error('Carpeta no encontrada');
+        await registrarActividad(c, tenantId, actor, {
+          clienteId: r.rows[0].cliente_id,
+          accion: 'carpeta.eliminada',
+          entidad: 'carpeta',
+          entidadId: carpetaId,
+          descripcion: `Eliminó la carpeta "${r.rows[0].nombre}"${keys.rowCount ? ` con ${keys.rowCount} archivo(s)` : ''}`,
+        });
         await borrarObjetos(keys.rows.map((k) => k.s3_key));
         return true;
       },
@@ -529,6 +617,14 @@ export const portalResolvers = {
             actor.tipo,
           ]
         );
+        await registrarActividad(c, tenantId, actor, {
+          clienteId: cliente,
+          accion: 'recurso.subido',
+          entidad: 'recurso',
+          entidadId: r.rows[0].id,
+          descripcion: `Subió "${r.rows[0].nombre}" a ${await nombreCarpeta(c, carpetaId || null)}`,
+          detalle: { tamano: info.tamano, contentType: info.contentType },
+        });
         return shapeArchivo(r.rows[0]);
       },
       PORTAL
@@ -538,9 +634,9 @@ export const portalResolvers = {
   eliminarRecurso: async ({ id }: Args, ctx: ResolverContext) =>
     withTenant(
       ctx,
-      async (c, _t, actor) => {
-        const r = await c.query<{ s3_key: string; autor_tipo: string }>(
-          'SELECT s3_key, autor_tipo FROM recursos WHERE id = $1',
+      async (c, tenantId, actor) => {
+        const r = await c.query<{ s3_key: string; autor_tipo: string; nombre: string; cliente_id: string }>(
+          'SELECT s3_key, autor_tipo, nombre, cliente_id FROM recursos WHERE id = $1',
           [requireId(id, 'Archivo')]
         );
         const fila = r.rows[0];
@@ -549,6 +645,13 @@ export const portalResolvers = {
           throw new Error('Solo puedes eliminar archivos que subiste tú');
         }
         await c.query('DELETE FROM recursos WHERE id = $1', [id]);
+        await registrarActividad(c, tenantId, actor, {
+          clienteId: fila.cliente_id,
+          accion: 'recurso.eliminado',
+          entidad: 'recurso',
+          entidadId: id,
+          descripcion: `Eliminó el archivo "${fila.nombre}"`,
+        });
         await borrarObjetos([fila.s3_key]);
         return true;
       },
@@ -603,6 +706,13 @@ export const portalResolvers = {
          RETURNING id`,
         [tenantId, cliente, ...values]
       );
+      await registrarActividad(c, tenantId, actor, {
+        clienteId: cliente,
+        accion: 'publicacion.creada',
+        entidad: 'publicacion',
+        entidadId: r.rows[0].id,
+        descripcion: `Planificó "${String(input.titulo).trim()}" para el ${input.fecha}${input.hora ? ` a las ${input.hora}` : ''}`,
+      });
       return cargarPublicacion(c, r.rows[0].id);
     }),
 
@@ -610,8 +720,8 @@ export const portalResolvers = {
     withTenant(ctx, async (c, tenantId, actor) => {
       soloEquipo(actor);
       const pubId = requireId(id, 'Publicación');
-      const actual = await c.query<{ id: string; cliente_id: string; estado: string }>(
-        'SELECT id, cliente_id, estado FROM publicaciones WHERE id = $1',
+      const actual = await c.query<{ id: string; cliente_id: string; estado: string; titulo: string }>(
+        'SELECT * FROM publicaciones WHERE id = $1',
         [pubId]
       );
       const pub = actual.rows[0];
@@ -625,7 +735,21 @@ export const portalResolvers = {
       const { sets, values } = construirSets(input, COLUMNAS_PUBLICACION, 2);
       const setsTipados = sets.map((s) => (s.startsWith('plataformas =') ? `${s}::plataforma_social[]` : s));
       if (setsTipados.length) {
-        await c.query(`UPDATE publicaciones SET ${setsTipados.join(', ')} WHERE id = $1`, [pubId, ...values]);
+        const upd = await c.query(`UPDATE publicaciones SET ${setsTipados.join(', ')} WHERE id = $1 RETURNING *`, [
+          pubId,
+          ...values,
+        ]);
+        const cambios = diferencias(pub as unknown as Record<string, unknown>, upd.rows[0], ETIQUETAS_PUBLICACION);
+        if (cambios.length) {
+          await registrarActividad(c, tenantId, actor, {
+            clienteId: pub.cliente_id,
+            accion: 'publicacion.actualizada',
+            entidad: 'publicacion',
+            entidadId: pubId,
+            descripcion: `Editó la publicación "${upd.rows[0].titulo}" (${cambios.map((x) => x.campo).join(', ')})`,
+            detalle: { cambios },
+          });
+        }
       }
       if (input?.estado === 'en_revision' && pub.estado !== 'en_revision') {
         await comentar(c, tenantId, actor, pub, 'Contenido listo para revisión', 'en_revision');
@@ -634,14 +758,24 @@ export const portalResolvers = {
     }),
 
   eliminarPublicacion: async ({ id }: Args, ctx: ResolverContext) =>
-    withTenant(ctx, async (c, _t, actor) => {
+    withTenant(ctx, async (c, tenantId, actor) => {
       soloEquipo(actor);
       const pubId = requireId(id, 'Publicación');
       const keys = await c.query<{ s3_key: string }>('SELECT s3_key FROM publicacion_archivos WHERE publicacion_id = $1', [
         pubId,
       ]);
-      const r = await c.query('DELETE FROM publicaciones WHERE id = $1', [pubId]);
+      const r = await c.query<{ titulo: string; fecha: string; cliente_id: string }>(
+        'DELETE FROM publicaciones WHERE id = $1 RETURNING titulo, fecha, cliente_id',
+        [pubId]
+      );
       if (r.rowCount === 0) throw new Error('Publicación no encontrada');
+      await registrarActividad(c, tenantId, actor, {
+        clienteId: r.rows[0].cliente_id,
+        accion: 'publicacion.eliminada',
+        entidad: 'publicacion',
+        entidadId: pubId,
+        descripcion: `Eliminó la publicación "${r.rows[0].titulo}" del ${r.rows[0].fecha}`,
+      });
       await borrarObjetos(keys.rows.map((k) => k.s3_key));
       return true;
     }),
@@ -650,7 +784,10 @@ export const portalResolvers = {
     withTenant(ctx, async (c, tenantId, actor) => {
       soloEquipo(actor);
       const pubId = requireId(publicacionId, 'Publicación');
-      const p = await c.query<{ cliente_id: string }>('SELECT cliente_id FROM publicaciones WHERE id = $1', [pubId]);
+      const p = await c.query<{ cliente_id: string; titulo: string }>(
+        'SELECT cliente_id, titulo FROM publicaciones WHERE id = $1',
+        [pubId]
+      );
       if (!p.rows[0]) throw new Error('Publicación no encontrada');
       const cliente = p.rows[0].cliente_id;
       if (typeof key !== 'string' || !key.startsWith(prefijoCliente(tenantId, cliente, 'contenido'))) {
@@ -678,17 +815,32 @@ export const portalResolvers = {
           actor.nombre,
         ]
       );
+      await registrarActividad(c, tenantId, actor, {
+        clienteId: cliente,
+        accion: 'publicacion.archivo_agregado',
+        entidad: 'publicacion',
+        entidadId: pubId,
+        descripcion: `Subió "${String(nombre || 'archivo').slice(0, 255)}" al contenido de "${p.rows[0].titulo}"`,
+        detalle: { tamano: info.tamano, contentType: info.contentType },
+      });
       return cargarPublicacion(c, pubId);
     }),
 
   eliminarArchivoPublicacion: async ({ id }: Args, ctx: ResolverContext) =>
-    withTenant(ctx, async (c, _t, actor) => {
+    withTenant(ctx, async (c, tenantId, actor) => {
       soloEquipo(actor);
-      const r = await c.query<{ s3_key: string; publicacion_id: string }>(
-        'DELETE FROM publicacion_archivos WHERE id = $1 RETURNING s3_key, publicacion_id',
+      const r = await c.query<{ s3_key: string; publicacion_id: string; nombre: string; cliente_id: string }>(
+        'DELETE FROM publicacion_archivos WHERE id = $1 RETURNING s3_key, publicacion_id, nombre, cliente_id',
         [requireId(id, 'Archivo')]
       );
       if (!r.rows[0]) throw new Error('Archivo no encontrado');
+      await registrarActividad(c, tenantId, actor, {
+        clienteId: r.rows[0].cliente_id,
+        accion: 'publicacion.archivo_eliminado',
+        entidad: 'publicacion',
+        entidadId: r.rows[0].publicacion_id,
+        descripcion: `Quitó "${r.rows[0].nombre}" del contenido de una publicación`,
+      });
       await borrarObjetos([r.rows[0].s3_key]);
       return cargarPublicacion(c, r.rows[0].publicacion_id);
     }),
@@ -718,6 +870,15 @@ export const portalResolvers = {
            ON CONFLICT (publicacion_id, recurso_id) DO NOTHING`,
           [tenantId, cliente, pubId, ids, actor.nombre]
         );
+        const nombres = await c.query<{ nombre: string }>('SELECT nombre FROM recursos WHERE id = ANY($1::uuid[])', [ids]);
+        await registrarActividad(c, tenantId, actor, {
+          clienteId: cliente,
+          accion: 'publicacion.recursos_vinculados',
+          entidad: 'publicacion',
+          entidadId: pubId,
+          descripcion: `Vinculó ${ids.length} recurso(s) a una publicación: ${nombres.rows.map((n) => `"${n.nombre}"`).join(', ')}`,
+          detalle: { recursoIds: ids },
+        });
         return cargarPublicacion(c, pubId);
       },
       PORTAL
@@ -726,13 +887,21 @@ export const portalResolvers = {
   desvincularRecursoPublicacion: async ({ publicacionId, recursoId }: Args, ctx: ResolverContext) =>
     withTenant(
       ctx,
-      async (c) => {
+      async (c, tenantId, actor) => {
         const pubId = requireId(publicacionId, 'Publicación');
-        const r = await c.query('DELETE FROM publicacion_recursos WHERE publicacion_id = $1 AND recurso_id = $2', [
-          pubId,
-          requireId(recursoId, 'Recurso'),
-        ]);
+        const r = await c.query<{ cliente_id: string }>(
+          'DELETE FROM publicacion_recursos WHERE publicacion_id = $1 AND recurso_id = $2 RETURNING cliente_id',
+          [pubId, requireId(recursoId, 'Recurso')]
+        );
         if (r.rowCount === 0) throw new Error('Ese recurso no está vinculado');
+        const rec = await c.query<{ nombre: string }>('SELECT nombre FROM recursos WHERE id = $1', [recursoId]);
+        await registrarActividad(c, tenantId, actor, {
+          clienteId: r.rows[0].cliente_id,
+          accion: 'publicacion.recurso_desvinculado',
+          entidad: 'publicacion',
+          entidadId: pubId,
+          descripcion: `Desvinculó "${rec.rows[0]?.nombre ?? 'un recurso'}" de una publicación`,
+        });
         return cargarPublicacion(c, pubId);
       },
       PORTAL
@@ -750,6 +919,13 @@ export const portalResolvers = {
         ]);
         if (!p.rows[0]) throw new Error('Publicación no encontrada');
         await comentar(c, tenantId, actor, p.rows[0], limpio);
+        await registrarActividad(c, tenantId, actor, {
+          clienteId: p.rows[0].cliente_id,
+          accion: 'publicacion.comentada',
+          entidad: 'publicacion',
+          entidadId: p.rows[0].id,
+          descripcion: `Comentó en una publicación: "${limpio.slice(0, 140)}${limpio.length > 140 ? '…' : ''}"`,
+        });
         return cargarPublicacion(c, p.rows[0].id);
       },
       PORTAL
@@ -777,6 +953,14 @@ export const portalResolvers = {
         );
         const texto = String(comentario ?? '').trim() || 'Aprobado para publicar';
         await comentar(c, tenantId, actor, pub, texto, 'aprobada');
+        await registrarActividad(c, tenantId, actor, {
+          clienteId: pub.cliente_id,
+          accion: 'publicacion.aprobada',
+          entidad: 'publicacion',
+          entidadId: pub.id,
+          descripcion: `Aprobó una publicación${actor.tipo === 'equipo' ? ' en nombre del cliente' : ''}`,
+          detalle: { comentario: texto },
+        });
         return cargarPublicacion(c, pub.id);
       },
       PORTAL
@@ -805,6 +989,14 @@ export const portalResolvers = {
           [pub.id]
         );
         await comentar(c, tenantId, actor, pub, texto, 'cambios_solicitados');
+        await registrarActividad(c, tenantId, actor, {
+          clienteId: pub.cliente_id,
+          accion: 'publicacion.cambios_solicitados',
+          entidad: 'publicacion',
+          entidadId: pub.id,
+          descripcion: `Pidió cambios en una publicación${actor.tipo === 'equipo' ? ' en nombre del cliente' : ''}`,
+          detalle: { comentario: texto },
+        });
         return cargarPublicacion(c, pub.id);
       },
       PORTAL

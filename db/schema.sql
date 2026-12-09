@@ -409,6 +409,48 @@ DROP TRIGGER IF EXISTS datos_fiscales_set_updated_at ON ritsa.datos_fiscales;
 CREATE TRIGGER datos_fiscales_set_updated_at BEFORE UPDATE ON ritsa.datos_fiscales
     FOR EACH ROW EXECUTE FUNCTION ritsa.set_updated_at();
 
+-- ── Log de actividad (auditoría) ────────────────────────────────────────
+-- Quién hizo qué y cuándo sobre los datos del tenant/cliente. Lo escribe
+-- registrarActividad (infra/lambda/graphql/core.ts) DENTRO de la misma
+-- transacción del cambio: si el cambio se revierte, el log también.
+-- Append-only para el rol de la app: solo hay políticas SELECT e INSERT
+-- (sin UPDATE/DELETE) y la migración además revoca UPDATE/DELETE.
+-- cliente_id SIN FK: el historial sobrevive aunque se elimine el cliente.
+-- visible_cliente: el portal solo ve eventos de SU cliente marcados como
+-- visibles (recursos, calendario, contenido, datos fiscales); lo interno
+-- (fee, notas, cuentas, accesos) queda solo para el equipo.
+CREATE TABLE IF NOT EXISTS ritsa.actividad (
+    id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id         UUID NOT NULL REFERENCES ritsa.tenants(id) ON DELETE CASCADE,
+    cliente_id        UUID,
+    actor_usuario_id  UUID,
+    actor_nombre      TEXT NOT NULL,
+    actor_email       TEXT,
+    actor_tipo        ritsa.autor_tipo NOT NULL,
+    accion            TEXT NOT NULL,
+    entidad           TEXT NOT NULL,
+    entidad_id        UUID,
+    descripcion       TEXT NOT NULL,
+    detalle           JSONB,
+    visible_cliente   BOOLEAN NOT NULL DEFAULT true,
+    created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS actividad_tenant_fecha_idx ON ritsa.actividad (tenant_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS actividad_cliente_fecha_idx ON ritsa.actividad (cliente_id, created_at DESC) WHERE cliente_id IS NOT NULL;
+
+ALTER TABLE ritsa.actividad ENABLE ROW LEVEL SECURITY;
+ALTER TABLE ritsa.actividad FORCE ROW LEVEL SECURITY;
+DROP POLICY IF EXISTS actividad_select ON ritsa.actividad;
+CREATE POLICY actividad_select ON ritsa.actividad FOR SELECT
+    USING (tenant_id = ritsa.current_tenant()
+           AND (ritsa.current_cliente() IS NULL
+                OR (cliente_id = ritsa.current_cliente() AND visible_cliente)));
+DROP POLICY IF EXISTS actividad_insert ON ritsa.actividad;
+CREATE POLICY actividad_insert ON ritsa.actividad FOR INSERT
+    WITH CHECK (tenant_id = ritsa.current_tenant()
+                AND (ritsa.current_cliente() IS NULL OR cliente_id = ritsa.current_cliente()));
+
 -- ── Row-Level Security ──────────────────────────────────────────────────
 -- Dos niveles:
 --   1. tenant: tenant_id = app.tenant_id (siempre).

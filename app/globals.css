@@ -690,3 +690,19 @@ td .texto-suave { display: block; margin-top: 2px; }
 }
 .selector-item.elegido .selector-check { background: var(--violeta); }
 .selector-nombre { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ── Log de actividad ──────────────────────────────────────────────── */
+.actividad-lista { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-direction: column; }
+.actividad-item { padding: 12px 0 12px 14px; border-bottom: 1px solid var(--borde); border-left: 3px solid var(--borde); }
+.actividad-item:last-child { border-bottom: none; }
+.actividad-item.actividad-por-cliente { border-left-color: var(--violeta); }
+.actividad-linea { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; font-size: 0.8rem; color: var(--texto-suave); }
+.actividad-actor { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--texto); }
+.actividad-cliente { font-weight: 700; color: var(--violeta-oscuro); }
+.actividad-descripcion { margin: 4px 0 0; font-size: 0.9rem; word-break: break-word; }
+.link-detalle { background: none; border: none; padding: 0; margin-top: 4px; color: var(--violeta); cursor: pointer; font: inherit; font-size: 0.8rem; }
+.link-detalle:hover { text-decoration: underline; }
+.actividad-cambios { margin-top: 8px; border-collapse: collapse; font-size: 0.8rem; width: 100%; max-width: 640px; }
+.actividad-cambios th, .actividad-cambios td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--borde); vertical-align: top; word-break: break-word; }
+.actividad-cambios th { color: var(--texto-suave); font-weight: 700; }
+.actividad-cambios td.antes { color: var(--texto-suave); text-decoration: line-through; }

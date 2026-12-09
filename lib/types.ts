@@ -188,3 +188,19 @@ export interface DatosFiscalesInput {
   tarjetaNombre?: string;
   quitarTarjeta?: boolean;
 }
+
+export interface Actividad {
+  id: string;
+  clienteId: string | null;
+  clienteNombre: string | null;
+  actorNombre: string;
+  actorEmail: string | null;
+  actorTipo: 'equipo' | 'cliente';
+  accion: string;
+  entidad: string;
+  entidadId: string | null;
+  descripcion: string;
+  detalle: string | null; // JSON
+  createdAt: string;
+  cursor: string;
+}

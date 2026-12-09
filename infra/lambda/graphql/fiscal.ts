@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import { esUuid, requireTenantAdmin, withTenant, type Actor, type ResolverContext } from './core';
+import { diferencias, esUuid, registrarActividad, requireTenantAdmin, withTenant, type Actor, type ResolverContext } from './core';
 import { borrarObjetos, construirKeyFiscal, inspeccionar, prefijoFiscal, urlSubida, urlsLectura } from './s3';
 
 type Args = Record<string, any>;
@@ -21,6 +21,17 @@ const CAMPOS_TEXTO: Record<string, { columna: string; max: number }> = {
   direccion: { columna: 'direccion', max: 500 },
   correoFactura: { columna: 'correo_factura', max: 254 },
   telefono: { columna: 'telefono', max: 30 },
+};
+
+const ETIQUETAS_FISCAL: Record<string, string> = {
+  nombre: 'Nombre',
+  nrc: 'NRC',
+  nit: 'NIT',
+  giro: 'Giro',
+  direccion: 'Dirección',
+  correo_factura: 'Correo de factura',
+  telefono: 'Teléfono',
+  tarjeta_nombre: 'Imagen de la tarjeta',
 };
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -164,6 +175,29 @@ async function guardar(c: PoolClient, tenantId: string, clienteId: string | null
       [tenantId, clienteId, ...datos]
     );
     fila = r.rows[0];
+  }
+  const cambios = diferencias(
+    actual as unknown as Record<string, unknown>,
+    fila as unknown as Record<string, unknown>,
+    ETIQUETAS_FISCAL
+  );
+  // reemplazo de tarjeta con el mismo nombre de archivo: igual es un cambio
+  if (actual?.tarjeta_s3_key && fila.tarjeta_s3_key && actual.tarjeta_s3_key !== fila.tarjeta_s3_key
+      && !cambios.some((x) => x.campo === 'Imagen de la tarjeta')) {
+    cambios.push({ campo: 'Imagen de la tarjeta', de: actual.tarjeta_nombre, a: `${fila.tarjeta_nombre} (reemplazada)` });
+  }
+  if (cambios.length) {
+    await registrarActividad(c, tenantId, actor, {
+      clienteId,
+      accion: clienteId ? 'fiscal_cliente.actualizado' : 'fiscal_tenant.actualizado',
+      entidad: 'datos_fiscales',
+      entidadId: fila.id,
+      descripcion: `${actual ? 'Editó' : 'Registró'} los datos fiscales${clienteId ? '' : ' de la organización'} (${cambios
+        .map((x) => x.campo)
+        .join(', ')})`,
+      detalle: { cambios },
+      visibleCliente: !!clienteId,
+    });
   }
   // se borra en S3 solo después de que la fila ya no apunta a la key vieja
   if (keysABorrar.length) await borrarObjetos(keysABorrar);

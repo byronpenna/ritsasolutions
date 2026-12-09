@@ -105,6 +105,8 @@ export const handler = async () => {
     await dbClient.query(`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA ${schema} TO ${role}`);
     await dbClient.query(`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA ${schema} TO ${role}`);
     await dbClient.query(`GRANT EXECUTE ON ALL FUNCTIONS IN SCHEMA ${schema} TO ${role}`);
+    // log de actividad: append-only para la app (además de las políticas RLS)
+    await dbClient.query(`REVOKE UPDATE, DELETE, TRUNCATE ON ${schema}.actividad FROM ${role}`);
     await dbClient.query(
       `ALTER DEFAULT PRIVILEGES IN SCHEMA ${schema} GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ${role}`
     );

@@ -2,6 +2,7 @@ import type { PoolClient } from 'pg';
 import {
   GROUP_TENANT_ADMIN,
   construirSets,
+  diferencias,
   esPlatformAdmin,
   esTenantAdmin,
   esUuid,
@@ -10,10 +11,12 @@ import {
   requireTenantAdmin,
   withGlobal,
   withTenant,
+  registrarActividad,
   type ResolverContext,
 } from './core';
 import { portalResolvers } from './portal';
 import { fiscalResolvers } from './fiscal';
+import { actividadResolvers } from './actividad';
 import {
   CognitoIdentityProviderClient,
   AdminCreateUserCommand,
@@ -42,6 +45,35 @@ const COLUMNAS_CLIENTE: Record<string, string> = {
   responsableId: 'responsable_id',
   notas: 'notas',
 };
+
+// columna → etiqueta para el log de actividad
+const ETIQUETAS_CLIENTE: Record<string, string> = {
+  nombre: 'Nombre',
+  razon_social: 'Razón social',
+  industria: 'Industria',
+  contacto_nombre: 'Contacto',
+  contacto_email: 'Email de contacto',
+  contacto_telefono: 'Teléfono de contacto',
+  sitio_web: 'Sitio web',
+  estado: 'Estado',
+  plan: 'Plan',
+  fee_mensual: 'Fee mensual',
+  moneda: 'Moneda',
+  fecha_inicio: 'Fecha de inicio',
+  responsable_id: 'Responsable',
+  notas: 'Notas',
+};
+
+const ETIQUETAS_CUENTA: Record<string, string> = {
+  plataforma: 'Plataforma',
+  handle: 'Usuario',
+  url: 'URL',
+  seguidores: 'Seguidores',
+  estado: 'Estado',
+  acceso_notas: 'Notas de acceso',
+};
+
+const ETIQUETAS_USUARIO: Record<string, string> = { nombre: 'Nombre', rol: 'Rol', activo: 'Activo' };
 
 const COLUMNAS_CUENTA: Record<string, string> = {
   plataforma: 'plataforma',
@@ -183,6 +215,7 @@ type Args = Record<string, any>;
 export const rootValue = {
   ...portalResolvers,
   ...fiscalResolvers,
+  ...actividadResolvers,
 
   // ── Sesión
   yo: async (_: Args, ctx: ResolverContext) => {
@@ -318,7 +351,7 @@ export const rootValue = {
     withTenant(ctx, async (c) => cargarCliente(c, requireId(id))),
 
   crearCliente: async ({ input }: Args, ctx: ResolverContext) =>
-    withTenant(ctx, async (c, tenantId) => {
+    withTenant(ctx, async (c, tenantId, actor) => {
       if (!input?.nombre || !String(input.nombre).trim()) throw new Error('El nombre del cliente es obligatorio');
       if (input.responsableId) requireId(input.responsableId);
       const { sets, values } = construirSets(input, COLUMNAS_CLIENTE, 2);
@@ -328,11 +361,19 @@ export const rootValue = {
          VALUES ($1, ${columnas.map((_, i) => `$${i + 2}`).join(', ')}) RETURNING id`,
         [tenantId, ...values]
       );
+      await registrarActividad(c, tenantId, actor, {
+        clienteId: r.rows[0].id,
+        accion: 'cliente.creado',
+        entidad: 'cliente',
+        entidadId: r.rows[0].id,
+        descripcion: `Creó el cliente "${String(input.nombre).trim()}"`,
+        visibleCliente: false,
+      });
       return cargarCliente(c, r.rows[0].id);
     }),
 
   actualizarCliente: async ({ id, input }: Args, ctx: ResolverContext) =>
-    withTenant(ctx, async (c) => {
+    withTenant(ctx, async (c, tenantId, actor) => {
       const clienteId = requireId(id);
       if (input?.responsableId) requireId(input.responsableId);
       if (Object.prototype.hasOwnProperty.call(input, 'nombre') && !String(input.nombre ?? '').trim()) {
@@ -340,8 +381,21 @@ export const rootValue = {
       }
       const { sets, values } = construirSets(input, COLUMNAS_CLIENTE, 2);
       if (sets.length) {
-        const r = await c.query(`UPDATE clientes SET ${sets.join(', ')} WHERE id = $1`, [clienteId, ...values]);
+        const antes = await c.query('SELECT * FROM clientes WHERE id = $1', [clienteId]);
+        const r = await c.query(`UPDATE clientes SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, [clienteId, ...values]);
         if (r.rowCount === 0) throw new Error('Cliente no encontrado');
+        const cambios = diferencias(antes.rows[0], r.rows[0], ETIQUETAS_CLIENTE);
+        if (cambios.length) {
+          await registrarActividad(c, tenantId, actor, {
+            clienteId,
+            accion: 'cliente.actualizado',
+            entidad: 'cliente',
+            entidadId: clienteId,
+            descripcion: `Editó los datos del cliente "${r.rows[0].nombre}" (${cambios.map((x) => x.campo).join(', ')})`,
+            detalle: { cambios },
+            visibleCliente: false,
+          });
+        }
       }
       const cliente = await cargarCliente(c, clienteId);
       if (!cliente) throw new Error('Cliente no encontrado');
@@ -350,15 +404,25 @@ export const rootValue = {
 
   eliminarCliente: async ({ id }: Args, ctx: ResolverContext) => {
     requireTenantAdmin(ctx);
-    return withTenant(ctx, async (c) => {
-      const r = await c.query('DELETE FROM clientes WHERE id = $1', [requireId(id)]);
+    return withTenant(ctx, async (c, tenantId, actor) => {
+      const r = await c.query<{ nombre: string }>('DELETE FROM clientes WHERE id = $1 RETURNING nombre', [requireId(id)]);
+      if (r.rows[0]) {
+        await registrarActividad(c, tenantId, actor, {
+          clienteId: id,
+          accion: 'cliente.eliminado',
+          entidad: 'cliente',
+          entidadId: id,
+          descripcion: `Eliminó el cliente "${r.rows[0].nombre}"`,
+          visibleCliente: false,
+        });
+      }
       return (r.rowCount ?? 0) > 0;
     });
   },
 
   // ── Cuentas sociales
   crearCuentaSocial: async ({ clienteId, input }: Args, ctx: ResolverContext) =>
-    withTenant(ctx, async (c, tenantId) => {
+    withTenant(ctx, async (c, tenantId, actor) => {
       if (!input?.plataforma) throw new Error('La plataforma es obligatoria');
       if (!input?.handle || !String(input.handle).trim()) throw new Error('El usuario/handle es obligatorio');
       const { sets, values } = construirSets(input, COLUMNAS_CUENTA, 3);
@@ -368,13 +432,23 @@ export const rootValue = {
          VALUES ($1, $2, ${columnas.map((_, i) => `$${i + 3}`).join(', ')}) RETURNING *`,
         [tenantId, requireId(clienteId), ...values]
       );
-      return shapeCuenta(r.rows[0]);
+      const cuenta = r.rows[0];
+      await registrarActividad(c, tenantId, actor, {
+        clienteId: cuenta.cliente_id,
+        accion: 'cuenta_social.creada',
+        entidad: 'cuenta_social',
+        entidadId: cuenta.id,
+        descripcion: `Agregó la cuenta ${cuenta.plataforma} @${cuenta.handle}`,
+        visibleCliente: false,
+      });
+      return shapeCuenta(cuenta);
     }),
 
   actualizarCuentaSocial: async ({ id, input }: Args, ctx: ResolverContext) =>
-    withTenant(ctx, async (c) => {
+    withTenant(ctx, async (c, tenantId, actor) => {
       const cuentaId = requireId(id);
       const { sets, values } = construirSets(input, COLUMNAS_CUENTA, 2);
+      const antes = await c.query<CuentaRow>('SELECT * FROM cuentas_sociales WHERE id = $1', [cuentaId]);
       const r = sets.length
         ? await c.query<CuentaRow>(`UPDATE cuentas_sociales SET ${sets.join(', ')} WHERE id = $1 RETURNING *`, [
             cuentaId,
@@ -382,12 +456,39 @@ export const rootValue = {
           ])
         : await c.query<CuentaRow>('SELECT * FROM cuentas_sociales WHERE id = $1', [cuentaId]);
       if (!r.rows[0]) throw new Error('Cuenta no encontrada');
+      const cambios = diferencias(
+        antes.rows[0] as unknown as Record<string, unknown>,
+        r.rows[0] as unknown as Record<string, unknown>,
+        ETIQUETAS_CUENTA
+      );
+      if (cambios.length) {
+        await registrarActividad(c, tenantId, actor, {
+          clienteId: r.rows[0].cliente_id,
+          accion: 'cuenta_social.actualizada',
+          entidad: 'cuenta_social',
+          entidadId: cuentaId,
+          descripcion: `Editó la cuenta ${r.rows[0].plataforma} @${r.rows[0].handle} (${cambios.map((x) => x.campo).join(', ')})`,
+          detalle: { cambios },
+          visibleCliente: false,
+        });
+      }
       return shapeCuenta(r.rows[0]);
     }),
 
   eliminarCuentaSocial: async ({ id }: Args, ctx: ResolverContext) =>
-    withTenant(ctx, async (c) => {
-      const r = await c.query('DELETE FROM cuentas_sociales WHERE id = $1', [requireId(id)]);
+    withTenant(ctx, async (c, tenantId, actor) => {
+      const r = await c.query<CuentaRow>('DELETE FROM cuentas_sociales WHERE id = $1 RETURNING *', [requireId(id)]);
+      const cuenta = r.rows[0];
+      if (cuenta) {
+        await registrarActividad(c, tenantId, actor, {
+          clienteId: cuenta.cliente_id,
+          accion: 'cuenta_social.eliminada',
+          entidad: 'cuenta_social',
+          entidadId: cuenta.id,
+          descripcion: `Eliminó la cuenta ${cuenta.plataforma} @${cuenta.handle}`,
+          visibleCliente: false,
+        });
+      }
       return (r.rowCount ?? 0) > 0;
     }),
 
@@ -403,7 +504,7 @@ export const rootValue = {
   // dentro de la transacción: si Cognito falla, no queda la fila huérfana.
   invitarUsuario: async ({ email, nombre, rol }: Args, ctx: ResolverContext) => {
     requireTenantAdmin(ctx);
-    return withTenant(ctx, async (c, tenantId) => {
+    return withTenant(ctx, async (c, tenantId, actor) => {
       const emailNorm = String(email).trim().toLowerCase();
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNorm)) throw new Error('Email inválido');
       if (!String(nombre).trim()) throw new Error('El nombre es obligatorio');
@@ -447,13 +548,21 @@ export const rootValue = {
         ins.rows[0].id,
         sub,
       ]);
+      await registrarActividad(c, tenantId, actor, {
+        clienteId: null,
+        accion: 'usuario.invitado',
+        entidad: 'usuario',
+        entidadId: upd.rows[0].id,
+        descripcion: `Invitó a ${emailNorm} al equipo como ${rol}`,
+        visibleCliente: false,
+      });
       return shapeUsuario(upd.rows[0]);
     });
   },
 
   actualizarUsuario: async (args: Args, ctx: ResolverContext) => {
     requireTenantAdmin(ctx);
-    return withTenant(ctx, async (c) => {
+    return withTenant(ctx, async (c, tenantId, actor) => {
       const id = requireId(args.id);
       const actual = await c.query<UsuarioRow>('SELECT * FROM usuarios WHERE id = $1', [id]);
       const u = actual.rows[0];
@@ -483,6 +592,22 @@ export const rootValue = {
           const Cmd = args.activo ? AdminEnableUserCommand : AdminDisableUserCommand;
           await cognito.send(new Cmd({ UserPoolId: USER_POOL_ID, Username }));
         }
+      }
+      const cambios = diferencias(
+        u as unknown as Record<string, unknown>,
+        r.rows[0] as unknown as Record<string, unknown>,
+        ETIQUETAS_USUARIO
+      );
+      if (cambios.length) {
+        await registrarActividad(c, tenantId, actor, {
+          clienteId: u.cliente_id ?? null,
+          accion: 'usuario.actualizado',
+          entidad: 'usuario',
+          entidadId: id,
+          descripcion: `Editó el usuario ${u.email} (${cambios.map((x) => x.campo).join(', ')})`,
+          detalle: { cambios },
+          visibleCliente: false,
+        });
       }
       return shapeUsuario(r.rows[0]);
     });
