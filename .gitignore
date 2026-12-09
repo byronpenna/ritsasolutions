@@ -17,3 +17,6 @@ credenciales-*.local.*
 # artefactos/archivos temporales
 tmp/
 *.tsbuildinfo
+
+# worker de pdf.js: lo copia npm run copiar-pdf-worker (prebuild/predev)
+public/pdf.worker.min.mjs

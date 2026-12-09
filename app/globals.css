@@ -725,3 +725,16 @@ td .texto-suave { display: block; margin-top: 2px; }
 }
 .revision-acciones { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
 .acceso-acciones { display: inline-flex; align-items: center; gap: 12px; }
+
+/* ── Lector de PDF ──────────────────────────────────────────────────── */
+.visor-pdf { display: flex; flex-direction: column; width: 100%; height: min(75vh, 900px); border: 1px solid var(--borde); border-radius: 8px; overflow: hidden; background: var(--blanco); }
+.visor-pdf-barra { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--borde); background: var(--blanco); }
+.visor-pdf-grupo { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.visor-pdf-pagina, .visor-pdf-zoom { font-size: 0.85rem; color: var(--texto-suave); white-space: nowrap; }
+.visor-pdf-zoom { min-width: 44px; text-align: center; }
+.visor-pdf-pagina input { width: 52px; padding: 3px 6px; border: 1px solid var(--borde); border-radius: 6px; font: inherit; text-align: center; }
+.visor-pdf-paginas { flex: 1; overflow: auto; padding: 16px; background: #e9e8ee; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+.visor-pdf-paginas > .aviso, .visor-pdf-paginas > .cargando { align-self: stretch; }
+.visor-pdf-hoja { position: relative; flex: none; margin-inline: auto; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18); }
+.visor-pdf-hoja canvas { display: block; }
+.visor-pdf-cargando { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--texto-suave); font-weight: 700; }

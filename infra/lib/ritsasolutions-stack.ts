@@ -237,7 +237,8 @@ export class RitsaSolutionsStack extends cdk.Stack {
             'https://www.ritsasolutions.com',
           ],
           allowedHeaders: ['*'],
-          exposedHeaders: ['ETag'],
+          // rangos: el lector de PDF (pdf.js) baja PDFs grandes por partes
+          exposedHeaders: ['ETag', 'Accept-Ranges', 'Content-Range', 'Content-Length'],
           maxAge: 3000,
         },
       ],

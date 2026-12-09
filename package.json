@@ -3,16 +3,20 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
+    "predev": "npm run copiar-pdf-worker",
     "dev": "AWS_PROFILE=aula next dev",
+    "prebuild": "npm run copiar-pdf-worker",
     "build": "next build",
     "start": "next start",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "copiar-pdf-worker": "node -e \"const fs=require('fs');fs.mkdirSync('public',{recursive:true});fs.copyFileSync('node_modules/pdfjs-dist/build/pdf.worker.min.mjs','public/pdf.worker.min.mjs')\""
   },
   "dependencies": {
     "@aws-sdk/client-cognito-identity-provider": "^3.1159.0",
     "@aws-sdk/client-lambda": "^3.600.0",
     "aws-jwt-verify": "^5.2.1",
     "next": "^16.3.6",
+    "pdfjs-dist": "^6.5.438",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

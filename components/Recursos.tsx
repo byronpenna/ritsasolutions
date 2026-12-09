@@ -17,6 +17,7 @@ import { ESTADOS_RECURSO, esImagen, esVideo, etiquetaEstadoRecurso, formatoFecha
 import { subirArchivo } from '@/lib/subida';
 import type { Archivo, Carpeta, EstadoRecurso, ExploradorRecursos } from '@/lib/types';
 import Modal from './Modal';
+import VisorPdf from './VisorPdf';
 
 interface Props {
   clienteId?: string | null; // equipo: cliente elegido; portal: se ignora
@@ -414,6 +415,8 @@ export default function Recursos({ clienteId, esEquipo, puedeAprobar = false }: 
               <img src={vista.url} alt={vista.nombre} />
             ) : esVideo(vista.contentType) ? (
               <video src={vista.url} controls autoPlay />
+            ) : esPdf(vista) ? (
+              <VisorPdf url={vista.url} urlDescarga={vista.urlDescarga} nombre={vista.nombre} />
             ) : (
               <p className="texto-suave">Este tipo de archivo no tiene vista previa.</p>
             )}
@@ -605,3 +608,6 @@ function RevisionRecurso({
     </div>
   );
 }
+
+// algunos navegadores suben PDFs como octet-stream: se mira también la extensión
+const esPdf = (a: Archivo) => a.contentType === 'application/pdf' || /\.pdf$/i.test(a.nombre);
